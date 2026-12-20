@@ -216,7 +216,8 @@ function LaunchForm({ data, setField, onLaunch, busy, models, modelId, setModelI
   const balanceEnough = wallet.address && wallet.chainId === cfg.chainId ? wallet.balance >= quoteAmt : true;
   const nameErr = !name.trim() ? "请填写代币名称" : name.trim().length > 32 ? "名称最多 32 个字符" : "";
   const symErr = !sym ? "请填写代币符号" : !/^[A-Z0-9]{1,10}$/.test(sym) ? "符号只能是大写字母/数字，最多 10 位" : "";
-  const buyErr = quoteAmt <= 0n ? "首买金额必须大于 0" : !balanceEnough ? "钱包余额不足以支付首买金额 + gas" : "";
+  const buyValid = /^\d*\.?\d+$/.test((buy || "").trim());
+  const buyErr = !buyValid ? "首买金额格式不对（不首买填 0）" : !balanceEnough ? "钱包余额不足以支付首买金额 + gas" : "";
 
   const onPickImage = async (e) => {
     const file = e.target.files && e.target.files[0];
@@ -389,8 +390,8 @@ function LaunchForm({ data, setField, onLaunch, busy, models, modelId, setModelI
           <input name="supply" value={SUPPLY_READONLY} readOnly className="readonly mono" />
         </label>
         <label className="field">
-          <span>首买金额（{cfg.symbol}） <i>*</i></span>
-          <input name="buy" value={buy} inputMode="decimal" onChange={(e) => setField("buy", e.target.value.replace(/[^\d.]/g, ""))} placeholder="0.05" className="mono" />
+          <span>首买金额（{cfg.symbol}） <em className="opt">选填 · 填 0 表示发射时不首买</em></span>
+          <input name="buy" value={buy} inputMode="decimal" onChange={(e) => setField("buy", e.target.value.replace(/[^\d.]/g, ""))} placeholder="0（不首买）" className="mono" />
           {buyErr && buy ? <em className="err-note">{buyErr}</em> : null}
         </label>
       </div>
@@ -479,7 +480,7 @@ function LaunchForm({ data, setField, onLaunch, busy, models, modelId, setModelI
       <label className="agree">
         <input name="agree" type="checkbox" checked={agree} onChange={(e) => setField("agree", e.target.checked)} />
         <span>
-          我知道：参数写入链上后由合约执行、不会再有后台能改；首买金额会在发射的同一笔交易里立刻买入；测试网的 Flap 税币模板存在「卖出可能失败」的已知场地限制。
+          我知道：参数写入链上后由合约执行、不会再有后台能改；首买金额会在发射的同一笔交易里立刻买入（填 0 则不首买）；测试网的 Flap 税币模板存在「卖出可能失败」的已知场地限制。
         </span>
       </label>
 
@@ -520,7 +521,7 @@ function PreviewCard({ form, model }) {
       </div>
       <dl className="kv">
         <dt>总供应量</dt><dd className="mono">{SUPPLY_READONLY} <i>枚</i></dd>
-        <dt>首买金额</dt><dd className="mono">{quoteAmt > 0n ? fmtBnb(quoteAmt, 4) : "—"} <i>{cfg.symbol}</i></dd>
+        <dt>首买金额</dt><dd className="mono">{quoteAmt > 0n ? fmtBnb(quoteAmt, 4) : "不首买（0）"} {quoteAmt > 0n ? <i>{cfg.symbol}</i> : null}</dd>
         <dt>买入税 / 卖出税</dt><dd className="mono">{tax}% / {tax}%</dd>
         <dt>金库实收分配</dt><dd className="mono">平台 {FLEX_PLATFORM_PCT}% · {100 - FLEX_PLATFORM_PCT}% 模型</dd>
         <dt>金库模型</dt><dd className="mono">{model ? `${model.name} · ` : "—"}{a / 100} / {b / 100} / {c / 100} <i>{div ? "销毁分红 / 做市 / 羊王" : "销毁 / 羊王 / 托底"}</i></dd>
@@ -736,7 +737,7 @@ export default function Launch() {
   useEffect(() => {
     if (models.length && !models.some((m) => m.id === modelId)) setModelId(models[0].id);
   }, [models, modelId]);
-  const [form, setForm] = useState({ name: "", symbol: "", desc: "", buy: "0.05", tax: 5, divShare: 50, goatShare: 40, twitter: "", telegram: "", agree: false, imgBlob: null, imgPreview: "", imgThumb: "" });
+  const [form, setForm] = useState({ name: "", symbol: "", desc: "", buy: "0", tax: 5, divShare: 50, goatShare: 40, twitter: "", telegram: "", agree: false, imgBlob: null, imgPreview: "", imgThumb: "" });
   const setField = useCallback((k, v) => setForm((f) => ({ ...f, [k]: v })), []);
   const [job, setJob] = useState(null);
 
