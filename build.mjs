@@ -90,3 +90,7 @@ for (const p of PAGES) {
   console.log(`${p.out}: ${(Buffer.byteLength(html) / 1024).toFixed(1)} KB`);
 }
 console.log("build ok →", dist);
+
+// Vercel / Cloudflare Pages 等静态托管默认找 index.html 作为站点入口：用总览页复制一份
+fs.copyFileSync(path.join(dist, "home.html"), path.join(dist, "index.html"));
+console.log("index.html ← home.html");
