@@ -1,0 +1,470 @@
+// 链上读取层：多金库工厂（每种模型一个工厂）→ 每个金库的三池 / 统计 / 区间 / 就绪状态 → 榜单市值
+import { JsonRpcProvider, Contract, Interface } from "ethers";
+import VAULT_ABI from "../../goat-vault/abi/GoatVault.json";
+import FACTORY_ABI from "../../goat-vault/abi/GoatVaultFactory.json";
+import DIVIDEND_VAULT_ABI from "../../goat-vault/abi/GoatDividendVault.json";
+import DIVIDEND_FACTORY_ABI from "../../goat-vault/abi/GoatDividendVaultFactory.json";
+import BOARD_ABI from "../../goat-vault/abi/GoatLeaderBoardV2.json";
+import { isAddr, sameAddr } from "./format.js";
+
+export { VAULT_ABI, FACTORY_ABI, DIVIDEND_VAULT_ABI, DIVIDEND_FACTORY_ABI, BOARD_ABI };
+
+export const PORTAL_ABI = [
+  "function newTokenV6WithVault((string name,string symbol,string meta,uint8 dexThresh,bytes32 salt,uint8 migratorType,address quoteToken,uint256 quoteAmt,bytes permitData,bytes32 extensionID,bytes extensionData,uint8 dexId,uint8 lpFeeProfile,uint16 buyTaxRate,uint16 sellTaxRate,uint64 taxDuration,uint64 antiFarmerDuration,uint16 mktBps,uint16 deflationBps,uint16 dividendBps,uint16 lpBps,uint256 minimumShareBalance,address dividendToken,address commissionReceiver,uint8 tokenVersion,address vaultFactory,bytes vaultData)) payable returns (address)",
+  "event FlapTaxVaultTokenCreated(address indexed token,address indexed vault,address indexed vaultFactory)",
+];
+
+export const TRADE_ABI = [
+  "function quoteExactInput((address inputToken,address outputToken,uint256 inputAmount) p) view returns (uint256)",
+  "function swapExactInput((address inputToken,address outputToken,uint256 inputAmount,uint256 minOutputAmount,bytes permitData) p) payable returns (uint256)",
+];
+
+export const ERC20_ABI = [
+  "function name() view returns (string)",
+  "function symbol() view returns (string)",
+  "function decimals() view returns (uint8)",
+  "function totalSupply() view returns (uint256)",
+  "function balanceOf(address) view returns (uint256)",
+  "function allowance(address owner,address spender) view returns (uint256)",
+  "function approve(address spender,uint256 amount) returns (bool)",
+];
+
+// Flap 税币的税率读取（非税币 / 旧版可能没有这两个方法，调用方要 try/catch）
+export const TAX_ABI = [
+  "function buyTaxRate() view returns (uint16)",
+  "function sellTaxRate() view returns (uint16)",
+];
+
+export const tradeIface = new Interface(TRADE_ABI);
+export const erc20Iface = new Interface(ERC20_ABI);
+
+export const vaultIface = new Interface(VAULT_ABI);
+export const dividendVaultIface = new Interface(DIVIDEND_VAULT_ABI);
+export const factoryIface = new Interface(FACTORY_ABI);
+export const boardIface = new Interface(BOARD_ABI);
+export const portalIface = new Interface(PORTAL_ABI);
+
+let _provider = null;
+let _providerKey = "";
+export function makeProvider(cfg) {
+  const key = `${cfg.chainId}|${cfg.rpc}`;
+  if (_provider && _providerKey === key) return _provider;
+  _provider = new JsonRpcProvider(cfg.rpc, cfg.chainId, { staticNetwork: true, batchMaxCount: 20 });
+  _providerKey = key;
+  return _provider;
+}
+
+const ZERO = "0x0000000000000000000000000000000000000000";
+const pick = (r, name, idx) => (r && r[name] !== undefined ? r[name] : r?.[idx]);
+
+async function safe(p, fallback = null) {
+  try {
+    return await p;
+  } catch (_) {
+    return fallback;
+  }
+}
+
+/** 榜单（没有配置 / 调用失败返回 null） */
+export async function loadBoard(provider, cfg) {
+  if (!isAddr(cfg.board)) return null;
+  try {
+    const b = new Contract(cfg.board, BOARD_ABI, provider);
+    const [lead, due, rounds, complete, roundStart, interval, nextDue, lastUpdate, usdtPerBnb] = await Promise.all([
+      b.leader(),
+      safe(b.due(), false),
+      safe(b.rounds(), 0n),
+      safe(b.passComplete(), false),
+      safe(b.roundStart(), 0n),
+      safe(b.interval(), 600n),
+      safe(b.nextDue(), 0n),
+      safe(b.lastUpdate(), 0n),
+      safe(b.bnbUsdWad(), 0n),
+    ]);
+    return {
+      coin: pick(lead, "coin", 0),
+      cap: BigInt(pick(lead, "marketCap", 1) ?? 0n),
+      due: !!due,
+      rounds: Number(rounds),
+      complete: !!complete,
+      roundStart: Number(roundStart),
+      interval: Number(interval),
+      nextDue: Number(nextDue),
+      lastUpdate: Number(lastUpdate),
+      usdtPerBnb: BigInt(usdtPerBnb ?? 0n),
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+async function readToken(provider, coin) {
+  const t = new Contract(coin, ERC20_ABI, provider);
+  const [name, symbol, supply] = await Promise.all([
+    safe(t.name(), ""),
+    safe(t.symbol(), ""),
+    safe(t.totalSupply(), 0n),
+  ]);
+  return { name: typeof name === "string" ? name : "", symbol: typeof symbol === "string" ? symbol : "", supply: BigInt(supply ?? 0n) };
+}
+
+/** 统一市值来源：榜单 marketCapOf 优先，其次金库给的值 */
+async function readMarket(provider, cfg, d, token, fallbackCap) {
+  const boardCap = await safe(
+    isAddr(cfg.board) ? new Contract(cfg.board, BOARD_ABI, provider).marketCapOf(d.coin) : Promise.resolve(null)
+  );
+  const capFromBoard = boardCap ? BigInt(pick(boardCap, "marketCap", 0)) : 0n;
+  const priced = boardCap ? !!pick(boardCap, "priced", 3) : false;
+  const priceWad = boardCap ? BigInt(pick(boardCap, "priceWad", 1)) : 0n;
+  const supply = boardCap && pick(boardCap, "supply", 2) ? BigInt(pick(boardCap, "supply", 2)) : token.supply;
+  return { marketCap: capFromBoard || fallbackCap || 0n, priced, priceWad, supply };
+}
+
+// ---------------------------------------------------------------- 三池模型 GoatVault
+// 单次补贴硬顶（合约 SUB_CAP）：旧版金库没有 subsidyInfo()，用同一常量兜底
+const SUB_CAP_FALLBACK = 130_000_000_000_000n; // 0.00013 BNB
+
+function buildSubsidy(subR, reward) {
+  if (subR) {
+    return {
+      cap: BigInt(pick(subR, "cap", 0)),
+      rewardBps: Number(pick(subR, "rewardBps", 1)),
+      rewardGasPrice: BigInt(pick(subR, "rewardGasPrice", 2)),
+      rewardDailyCap: BigInt(pick(subR, "rewardDailyCap", 3)),
+      rewardedToday: BigInt(pick(subR, "rewardedToday", 4)),
+      live: true,
+    };
+  }
+  if (!reward) return null;
+  return {
+    cap: SUB_CAP_FALLBACK,
+    rewardBps: reward.rewardBps || 0,
+    rewardGasPrice: reward.rewardGasPrice || 0n,
+    rewardDailyCap: reward.rewardDailyCap || 0n,
+    rewardedToday: null, // 旧版实现不暴露今日已补，显示 —
+    live: false,
+  };
+}
+
+async function readGoatVault(provider, cfg, d, usdtRate = 0n) {
+  const vault = new Contract(d.vault, VAULT_ABI, provider);
+  const [bandR, statsR, poolsR, readyR, cfgR, leaderTarget, token, subR, avail] = await Promise.all([
+    safe(vault.band()),
+    safe(vault.stats()),
+    safe(vault.pools()),
+    safe(vault.readiness()),
+    safe(vault.config()),
+    safe(vault.leaderTarget(), ZERO),
+    readToken(provider, d.coin),
+    safe(vault.subsidyInfo()),
+    safe(provider.getBalance(d.vault)),
+  ]);
+
+  const gconfig = cfgR
+    ? {
+        ownBurnBps: Number(pick(cfgR, "ownBurnBps", 0)),
+        leaderBps: Number(pick(cfgR, "leaderBps", 1)),
+        supportBps: Number(pick(cfgR, "supportBps", 2)),
+        rewardBps: Number(pick(cfgR, "rewardBps", 6)),
+        rewardGasPrice: BigInt(pick(cfgR, "rewardGasPrice", 13) ?? 0n),
+        rewardDailyCap: BigInt(pick(cfgR, "rewardDailyCap", 14) ?? 0n),
+        maxTrade: BigInt(pick(cfgR, "maxTrade", 7) ?? 0n),
+        supportMaxTrade: BigInt(pick(cfgR, "supportMaxTrade", 9) ?? 0n),
+        burnMin: BigInt(pick(cfgR, "burnMin", 12) ?? 0n),
+      }
+    : null;
+  const subsidy = buildSubsidy(subR, gconfig);
+
+  // 金库合约的 band() 以 BNB 计价（托底哨兵逻辑本身用 BNB 不变）；前端统一按榜单汇率折算为 USDT 展示
+  const toUsd = (v) => (usdtRate > 0n ? (v * usdtRate) / 10n ** 18n : v);
+  const band = bandR
+    ? {
+        marketCap: toUsd(BigInt(pick(bandR, "marketCap", 0))),
+        floor: toUsd(BigInt(pick(bandR, "floor", 1))),
+        ceiling: toUsd(BigInt(pick(bandR, "ceiling", 2))),
+        ref: toUsd(BigInt(pick(bandR, "ref", 3))),
+        inventory: BigInt(pick(bandR, "inventory", 4)),
+        reserve: BigInt(pick(bandR, "reserve", 5)),
+      }
+    : null;
+
+  const stats = statsR
+    ? {
+        buys: Number(pick(statsR, "buys", 0)),
+        sells: Number(pick(statsR, "sells", 1)),
+        bought: BigInt(pick(statsR, "bought", 2)),
+        sold: BigInt(pick(statsR, "sold", 3)),
+        burnedOwn: BigInt(pick(statsR, "burnedOwn", 4)),
+        burnedLeader: BigInt(pick(statsR, "burnedLeader", 5)),
+        rewardsPaid: BigInt(pick(statsR, "rewardsPaid", 6)),
+        pendingDead: BigInt(pick(statsR, "pendingDead", 7)),
+      }
+    : null;
+
+  const pools = poolsR
+    ? {
+        ownNow: BigInt(pick(poolsR, "ownNow", 0)),
+        leaderNow: BigInt(pick(poolsR, "leaderNow", 1)),
+        supportNow: BigInt(pick(poolsR, "supportNow", 2)),
+        inventory: BigInt(pick(poolsR, "inventory", 3)),
+        income: BigInt(pick(poolsR, "income", 4)),
+        bought: BigInt(pick(poolsR, "bought", 5)),
+        sold: BigInt(pick(poolsR, "sold", 6)),
+        unpriced: BigInt(pick(poolsR, "unpriced", 7)),
+      }
+    : null;
+
+  const ready = readyR
+    ? {
+        canSupport: !!pick(readyR, "canSupport", 0),
+        canBurn: !!pick(readyR, "canBurn", 1),
+        canLeaderBurn: !!pick(readyR, "canLeaderBurn", 2),
+        nextSupportAt: Number(pick(readyR, "nextSupportAt", 3)),
+        nextBurnAt: Number(pick(readyR, "nextBurnAt", 4)),
+      }
+    : null;
+
+  const market = await readMarket(provider, cfg, d, token, band?.marketCap);
+
+  return {
+    index: d.index,
+    vault: d.vault,
+    coin: d.coin,
+    creator: d.creator,
+    createdAt: Number(d.createdAt || 0),
+    factory: d.factory,
+    factoryName: d.factoryName,
+    model: d.model || "goat",
+    config: d.config || null,
+    name: token.name,
+    symbol: token.symbol,
+    supply: market.supply,
+    priceWad: market.priceWad,
+    priced: market.priced,
+    marketCap: market.marketCap,
+    band,
+    gconfig,
+    subsidy,
+    avail: avail !== null ? BigInt(avail) : null,
+    stats,
+    pools,
+    ready,
+    leaderTarget: String(leaderTarget || ZERO),
+    isSelfLeader: sameAddr(leaderTarget, d.coin),
+  };
+}
+
+// ---------------------------------------------------------------- 销毁分红模型 GoatDividendVault
+async function readDividendVault(provider, cfg, d, _usdtRate = 0n) {
+  const vault = new Contract(d.vault, DIVIDEND_VAULT_ABI, provider);
+  const [poolsR, statsR, readyR, cfgR, leaderTarget, token, subR, avail, thR, dueR, rateR] = await Promise.all([
+    safe(vault.pools()),
+    safe(vault.stats()),
+    safe(vault.readiness()),
+    safe(vault.config()),
+    safe(vault.leaderTarget(), ZERO),
+    readToken(provider, d.coin),
+    safe(vault.subsidyInfo()),
+    safe(provider.getBalance(d.vault)),
+    safe(vault.autoPayThreshold()), // 满 4 USDT 自动发放阈值（BNB）；旧金库无该函数 → null
+    safe(vault.autoPayDue()),
+    safe(vault.bnbUsdWad()), // USDT per BNB（1e18）
+  ]);
+
+  const autoPay =
+    thR !== null && dueR !== null
+      ? {
+          live: true,
+          threshold: BigInt(thR), // 4 USDT 折合的 BNB 数
+          usd: 4n * 10n ** 18n,
+          rate: rateR !== null ? BigInt(rateR) : 0n,
+          eligible: Number(pick(dueR, "eligible", 0)),
+          total: BigInt(pick(dueR, "total", 1)),
+        }
+      : null;
+
+  const dividendPools = poolsR
+    ? {
+        dividendNow: BigInt(pick(poolsR, "dividendNow", 0)),
+        lpNow: BigInt(pick(poolsR, "lpNow", 1)),
+        leaderNow: BigInt(pick(poolsR, "leaderNow", 2)),
+        dividendReserve: BigInt(pick(poolsR, "dividendReserve", 3)),
+        income: BigInt(pick(poolsR, "income", 4)),
+        distributed: BigInt(pick(poolsR, "distributed", 5)),
+        claimed: BigInt(pick(poolsR, "claimed", 6)),
+        unpriced: BigInt(pick(poolsR, "unpriced", 7)),
+      }
+    : null;
+
+  const dstats = statsR
+    ? {
+        lpCount: Number(pick(statsR, "lpCount", 0)),
+        lpBnbUsed: BigInt(pick(statsR, "lpBnbUsed", 1)),
+        lpCoinUsed: BigInt(pick(statsR, "lpCoinUsed", 2)),
+        leaderSpent: BigInt(pick(statsR, "leaderSpent", 3)),
+        leaderBurned: BigInt(pick(statsR, "leaderBurned", 4)),
+        rewardsPaid: BigInt(pick(statsR, "rewardsPaid", 5)),
+        pendingDead: BigInt(pick(statsR, "pendingDead", 6)),
+        totalShares: BigInt(pick(statsR, "totalShares", 7)),
+      }
+    : null;
+
+  const dready = readyR
+    ? {
+        canLeaderBurn: !!pick(readyR, "canLeaderBurn", 0),
+        canLp: !!pick(readyR, "canLp", 1),
+        nextLpAt: Number(pick(readyR, "nextLpAt", 2)),
+        nextLeaderBurnAt: Number(pick(readyR, "nextLeaderBurnAt", 3)),
+      }
+    : null;
+
+  const dconfig = cfgR
+    ? {
+        dividendBps: Number(pick(cfgR, "dividendBps", 0)),
+        lpBps: Number(pick(cfgR, "lpBps", 1)),
+        leaderBps: Number(pick(cfgR, "leaderBps", 2)),
+        rewardBps: Number(pick(cfgR, "rewardBps", 4)),
+        rewardGasPrice: BigInt(pick(cfgR, "rewardGasPrice", 8) ?? 0n),
+        rewardDailyCap: BigInt(pick(cfgR, "rewardDailyCap", 9) ?? 0n),
+        maxTrade: BigInt(pick(cfgR, "maxTrade", 5) ?? 0n),
+        burnMin: BigInt(pick(cfgR, "burnMin", 6) ?? 0n),
+      }
+    : null;
+  const subsidy = buildSubsidy(subR, dconfig);
+
+  const market = await readMarket(provider, cfg, d, token, 0n);
+
+  // 归一到与三池模型相同的字段名，列表 / 汇总代码不用关心模型差异
+  const pools = dividendPools
+    ? {
+        ownNow: dividendPools.dividendNow,
+        leaderNow: dividendPools.leaderNow,
+        supportNow: dividendPools.lpNow,
+        inventory: 0n,
+        income: dividendPools.income,
+        bought: 0n,
+        sold: 0n,
+        unpriced: dividendPools.unpriced,
+      }
+    : null;
+  const stats = dstats
+    ? {
+        buys: dstats.lpCount,
+        sells: 0,
+        bought: dstats.lpBnbUsed,
+        sold: 0,
+        burnedOwn: dstats.totalShares,
+        burnedLeader: dstats.leaderBurned,
+        rewardsPaid: dstats.rewardsPaid,
+        pendingDead: dstats.pendingDead,
+      }
+    : null;
+  const ready = dready
+    ? {
+        canSupport: dready.canLp,
+        canBurn: false,
+        canLeaderBurn: dready.canLeaderBurn,
+        nextSupportAt: dready.nextLpAt,
+        nextBurnAt: 0,
+      }
+    : null;
+
+  return {
+    index: d.index,
+    vault: d.vault,
+    coin: d.coin,
+    creator: d.creator,
+    createdAt: Number(d.createdAt || 0),
+    factory: d.factory,
+    factoryName: d.factoryName,
+    model: "dividend",
+    config: dconfig,
+    name: token.name,
+    symbol: token.symbol,
+    supply: market.supply,
+    priceWad: market.priceWad,
+    priced: market.priced,
+    marketCap: market.marketCap,
+    band: null,
+    dividendPools,
+    dstats,
+    dready,
+    dconfig,
+    autoPay,
+    subsidy,
+    avail: avail !== null ? BigInt(avail) : null,
+    pools,
+    stats,
+    ready,
+    leaderTarget: String(leaderTarget || ZERO),
+    isSelfLeader: sameAddr(leaderTarget, d.coin),
+  };
+}
+
+function readVault(provider, cfg, d, usdtRate = 0n) {
+  return d.model === "dividend" ? readDividendVault(provider, cfg, d, usdtRate) : readGoatVault(provider, cfg, d, usdtRate);
+}
+
+/** 一次读全：榜单 + 全部已配置金库工厂的全部金库（单个坏金库不影响整体） */
+export async function loadOverview(provider, cfg) {
+  const factories = (Array.isArray(cfg.factories) ? cfg.factories : [])
+    .filter((f) => f && isAddr(f.address))
+    .map((f) => ({ ...f, kind: f.kind || "goat" }));
+  if (!factories.length) {
+    return { board: null, rows: [], rosterCount: 0, factoryMissing: true, models: [] };
+  }
+
+  const board = await loadBoard(provider, cfg);
+  const usdtRate = board?.usdtPerBnb || 0n;
+  const perFactory = await Promise.all(
+    factories.map(async (f) => {
+      try {
+        const abi = f.kind === "dividend" ? DIVIDEND_FACTORY_ABI : FACTORY_ABI;
+        const factory = new Contract(f.address, abi, provider);
+        const n = Number(await factory.deploymentsLength());
+        const count = Math.min(n, 120);
+        const idx = Array.from({ length: count }, (_, i) => i);
+        const list = await Promise.all(
+          idx.map(async (i) => {
+            const d = await factory.deploymentAt(i);
+            return {
+              index: i,
+              vault: pick(d, "vault", 0),
+              coin: pick(d, "coin", 1),
+              creator: pick(d, "creator", 2),
+              createdAt: pick(d, "createdAt", 3),
+              factory: f.address,
+              factoryName: f.name || f.id,
+              model: f.kind,
+              config: f,
+            };
+          })
+        );
+        return { f, n, list };
+      } catch (_) {
+        return { f, n: 0, list: [] };
+      }
+    })
+  );
+
+  const deployments = perFactory.flatMap((x) => x.list);
+  const rows = await Promise.all(deployments.map((d) => readVault(provider, cfg, d, usdtRate).catch(() => null)));
+  const clean = rows.filter(Boolean);
+  clean.sort((a, b) => (b.marketCap > a.marketCap ? 1 : b.marketCap < a.marketCap ? -1 : 0));
+  const leaderCoin = board && board.coin && board.coin !== ZERO ? board.coin : null;
+  for (const r of clean) r.isLeader = !!leaderCoin && sameAddr(r.coin, leaderCoin);
+  const top = clean[0]?.marketCap || 0n;
+  for (const r of clean) r.gapToTop = top ? `(${r.marketCap})` : "0";
+  const rosterCount = perFactory.reduce((s, x) => s + x.n, 0);
+  const models = perFactory.map((x) => ({
+    id: x.f.id,
+    name: x.f.name,
+    kind: x.f.kind,
+    address: x.f.address,
+    tagline: x.f.tagline || "",
+    bps: x.f.bps || null,
+    flexibleSplit: !!x.f.flexibleSplit,
+    count: x.n,
+  }));
+  return { board, rows: clean, rosterCount, factoryMissing: false, models };
+}
