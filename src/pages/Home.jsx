@@ -564,6 +564,20 @@ function MyDividend({ row }) {
   );
 }
 
+// 金库方法常见 custom error 的中文说明（预演失败时展示）
+const VAULT_ERR_CN = {
+  BurnPoolTooSmall: "池子资金不足（本币销毁每轮至少 0.00009 BNB；榜首/托底单轮至少 0.006 BNB）",
+  SupportPoolTooSmall: "托底池资金不足（单轮至少 0.006 BNB）",
+  BurnTooSoon: "本轮冷却中，请稍后再试",
+  SupportTooSoon: "托底本轮冷却中（每 5 分钟一次）",
+  OneTradePerBlock: "同一区块只能成交一次，请下一区块再试",
+  TradeCapExceeded: "超出单笔交易上限",
+  OutsideBand: "当前市值在 ±15% 区间内，托底本轮无需出手",
+  NothingInInventory: "托底库存为 0，暂无可卖",
+  HaltedByGuardian: "金库已被 Guardian 暂停",
+  ZeroQuote: "报价为 0（盘口异常或未上线）",
+};
+
 // 金库可用余额 / gas 补贴 / 执行本轮回购（本金来自金库对应池子，执行者只付 gas）
 function VaultExec({ row }) {
   const { toast, cfg, provider, wallet, connect, switchTo, refresh, refreshBalance } = useApp();
@@ -628,7 +642,9 @@ function VaultExec({ row }) {
       try {
         await provider.call({ from: accs[0], to: row.vault, data });
       } catch (e) {
-        throw new Error(`预演未通过：${errText(e)}`);
+        const raw = e?.data || e?.info?.error?.data || e?.error?.data;
+        const parsed = raw && (isDiv ? dividendVaultIface : vaultIface).parseError(raw);
+        throw new Error(`预演未通过：${(parsed && VAULT_ERR_CN[parsed.name]) || errText(e)}`);
       }
       setBusy(leg.key);
       toast("info", `请在钱包里确认「执行本轮${leg.name}」交易（本金来自金库，你只付 gas）`);
@@ -690,7 +706,7 @@ function VaultExec({ row }) {
         {legs.map((l) => {
           const wait = !l.ready && l.at && l.at > now ? `${mmss(l.at - now)} 后可动` : "未就绪（待注资 / 冷却中）";
           return (
-            <button key={l.key} type="button" className="btn btn-gold btn-sm vp-exec-btn" disabled={!!busy || !l.ready} title={l.ready ? "" : wait} onClick={() => runLeg(l)}>
+            <button key={l.key} type="button" className={`btn btn-gold btn-sm vp-exec-btn${l.ready ? "" : " is-wait"}`} disabled={!!busy} title={l.ready ? "" : wait} onClick={() => runLeg(l)}>
               <span>{busy === l.key ? "钱包确认中…" : `⚡ 执行本轮${l.name}`}</span>
               <i className="mono">池 {l.jar !== null ? fmtBnb(l.jar, 6) : "—"} {cfg.symbol}</i>
             </button>

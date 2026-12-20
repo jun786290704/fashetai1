@@ -9,7 +9,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.join(here, "dist");
 fs.mkdirSync(dist, { recursive: true });
 
-const artifactPath = path.resolve(here, "../goat-vault/artifacts/contracts/GoatVaultFactory.sol/GoatVaultFactory.json");
+// ABI 与工厂字节码随仓库一起提交（src/abi/），构建不再依赖仓库外的 goat-vault 目录，
+// 这样 Vercel / Cloudflare Pages 等只拉取本仓库的 CI 也能直接 node build.mjs。
+const artifactPath = path.join(here, "src/abi/GoatVaultFactory.artifact.json");
 const bytecode = JSON.parse(fs.readFileSync(artifactPath, "utf8")).bytecode;
 if (!/^0x[0-9a-fA-F]+$/.test(bytecode)) throw new Error("工厂字节码读取失败：" + artifactPath);
 

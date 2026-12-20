@@ -1,10 +1,10 @@
 // 链上读取层：多金库工厂（每种模型一个工厂）→ 每个金库的三池 / 统计 / 区间 / 就绪状态 → 榜单市值
 import { JsonRpcProvider, Contract, Interface } from "ethers";
-import VAULT_ABI from "../../goat-vault/abi/GoatVault.json";
-import FACTORY_ABI from "../../goat-vault/abi/GoatVaultFactory.json";
-import DIVIDEND_VAULT_ABI from "../../goat-vault/abi/GoatDividendVault.json";
-import DIVIDEND_FACTORY_ABI from "../../goat-vault/abi/GoatDividendVaultFactory.json";
-import BOARD_ABI from "../../goat-vault/abi/GoatLeaderBoardV2.json";
+import VAULT_ABI from "./abi/GoatVault.json";
+import FACTORY_ABI from "./abi/GoatVaultFactory.json";
+import DIVIDEND_VAULT_ABI from "./abi/GoatDividendVault.json";
+import DIVIDEND_FACTORY_ABI from "./abi/GoatDividendVaultFactory.json";
+import BOARD_ABI from "./abi/GoatLeaderBoardV2.json";
 import { isAddr, sameAddr } from "./format.js";
 
 export { VAULT_ABI, FACTORY_ABI, DIVIDEND_VAULT_ABI, DIVIDEND_FACTORY_ABI, BOARD_ABI };
