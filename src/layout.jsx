@@ -10,7 +10,7 @@ function Brand() {
       <span className="brand-mark"><Crown size={26} /></span>
       <span className="brand-text">
         <b>羊王发射台</b>
-        <i>GOATKING · web3链游发射平台</i>
+        <i>GOATKING</i>
       </span>
     </a>
   );

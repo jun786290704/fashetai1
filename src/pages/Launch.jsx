@@ -71,20 +71,73 @@ async function ipfsAdd(blob, filename) {
 }
 
 async function uploadTokenMeta(imageBlob, meta) {
-  const imageCid = await ipfsAdd(imageBlob, "image.png");
+  let imageCid = "";
+  if (imageBlob) imageCid = await ipfsAdd(imageBlob, "image.png");
   const json = {
-    image: `ipfs://${imageCid}`,
     description: meta.description || "",
     creator: meta.creator || "",
     website: meta.website || "",
     twitter: meta.twitter || "",
     telegram: meta.telegram || "",
+    github: meta.github || null,
+    youtube: meta.youtube || null,
+    debox: meta.debox || "",
+    ...(meta.aveCommunity ? { ave_community: meta.aveCommunity } : {}),
     buy: null,
     sell: null,
   };
+  if (imageCid) json.image = `ipfs://${imageCid}`;
   const metaBlob = new Blob([JSON.stringify(json)], { type: "application/json" });
   const metaCid = await ipfsAdd(metaBlob, "metadata.json");
   return { metaCid, imageCid };
+}
+
+function isHttpUrl(value) {
+  try {
+    const u = new URL(String(value || "").trim());
+    return (u.protocol === "https:" || u.protocol === "http:") && !!u.hostname && (u.hostname === "localhost" || u.hostname.includes(".") || /^(\d{1,3}\.){3}\d{1,3}$/.test(u.hostname));
+  } catch (_) {
+    return false;
+  }
+}
+
+function validateSocialLinks(form) {
+  const t = (v) => String(v || "").trim();
+  const url = (v) => isHttpUrl(v);
+  const telegram = t(form.telegram);
+  if (telegram) {
+    const ok = url(telegram) && ["t.me", "www.t.me"].includes(new URL(telegram).hostname.toLowerCase()) && new URL(telegram).pathname.length > 1;
+    if (!ok) return "Telegram 链接格式不对，请填 https://t.me/username";
+  }
+  const twitter = t(form.twitter);
+  if (twitter) {
+    const ok = url(twitter) && ["x.com", "www.x.com", "twitter.com", "www.twitter.com"].includes(new URL(twitter).hostname.toLowerCase()) && new URL(twitter).pathname.length > 1;
+    if (!ok) return "Twitter / X 链接格式不对，请填 https://x.com/username";
+  }
+  for (const [key, label] of [["website", "网站"], ["github", "GitHub"], ["youtube", "YouTube"]]) {
+    const v = t(form[key]);
+    if (v && !url(v)) return `${label} 链接格式不对，请填完整 http(s) 链接`;
+  }
+  const debox = t(form.debox);
+  if (debox) {
+    let ok = false;
+    try {
+      const u = new URL(debox);
+      const host = u.hostname.toLowerCase();
+      ok = u.protocol === "https:" && (host === "debox.pro" || host.endsWith(".debox.pro")) && u.pathname.length > 1;
+    } catch (_) {}
+    if (!ok) return "DeBox 链接格式不对，请填 https://m.debox.pro/group?id=groupid";
+  }
+  const ave = t(form.aveCommunity);
+  if (ave) {
+    let ok = false;
+    try {
+      const u = new URL(ave);
+      ok = u.protocol === "https:" && u.hostname.toLowerCase() === "c.ave.ai" && u.pathname.length > 1 && !/[\s\\\u0000-\u001f\u007f-\u009f]/.test(ave) && ave.length <= 100;
+    } catch (_) {}
+    if (!ok) return "Ave 社群链接格式不对，请填 https://c.ave.ai/...（不超过 100 字符）";
+  }
+  return "";
 }
 
 /** 任意图片 → 512×512 居中裁切的 PNG Blob + 96×96 缩略图 dataURL（本机记录展示用） */
@@ -194,7 +247,7 @@ function buildPortalTuple({ name, symbol, meta = "", salt, quoteAmt, buyRate, se
 // ---------------------------------------------------------------- 表单（受控：值提升到页面，供预览卡实时显示）
 function LaunchForm({ data, setField, onLaunch, busy, models, modelId, setModelId }) {
   const { cfg, cfgValid, wallet, toast } = useApp();
-  const { name, symbol, desc, buy, tax, twitter, telegram, agree, imgBlob, imgPreview } = data;
+  const { name, symbol, desc, buy, tax, twitter, telegram, website, github, youtube, debox, aveCommunity, agree, imgBlob, imgPreview } = data;
   const [uploading, setUploading] = useState(false);
   const model = models.find((m) => m.id === modelId) || models[0] || null;
   const divShare = Number.isFinite(Number(data.divShare)) ? Math.min(FLEX_SHARE, Math.max(0, Math.round(Number(data.divShare)))) : 50;
@@ -247,23 +300,33 @@ function LaunchForm({ data, setField, onLaunch, busy, models, modelId, setModelI
     if (nameErr) return toast("err", nameErr);
     if (symErr) return toast("err", symErr);
     if (buyErr) return toast("err", buyErr);
+    const socialErr = validateSocialLinks(data);
+    if (socialErr) return toast("err", socialErr);
     if (!agree) return toast("err", "请先勾选确认项");
+    const links = {
+      website: website.trim(),
+      twitter: twitter.trim(),
+      telegram: telegram.trim(),
+      github: github.trim(),
+      youtube: youtube.trim(),
+      debox: debox.trim(),
+      aveCommunity: aveCommunity.trim(),
+    };
+    const hasLinks = Object.values(links).some(Boolean);
     let meta = "";
-    if (imgBlob) {
+    if (imgBlob || hasLinks || desc.trim()) {
       setUploading(true);
-      toast("info", "正在上传图片与元数据到 IPFS…");
+      toast("info", imgBlob ? "正在上传图片与元数据到 IPFS…" : "正在上传元数据到 IPFS…");
       try {
         const up = await uploadTokenMeta(imgBlob, {
           description: desc.trim().slice(0, 200),
           creator: wallet.address,
-          website: "",
-          twitter: twitter.trim(),
-          telegram: telegram.trim(),
+          ...links,
         });
         meta = up.metaCid;
       } catch (err) {
         setUploading(false);
-        return toast("err", `图片上传失败：${errText(err) || "网络异常"}，请重试或移除图片`);
+        return toast("err", `${imgBlob ? "图片" : "元数据"}上传失败：${errText(err) || "网络异常"}，请重试或移除${imgBlob ? "图片" : "填写内容"}`);
       }
       setUploading(false);
     }
@@ -288,8 +351,13 @@ function LaunchForm({ data, setField, onLaunch, busy, models, modelId, setModelI
       quoteAmt,
       buyRate: tax * 100, // 链上税率 = 所选模型税（1%–10%），平台维护费从金库分配里出，不额外加税
       sellRate: tax * 100,
-      twitter: twitter.trim(),
-      telegram: telegram.trim(),
+      twitter: links.twitter,
+      telegram: links.telegram,
+      website: links.website,
+      github: links.github,
+      youtube: links.youtube,
+      debox: links.debox,
+      aveCommunity: links.aveCommunity,
       factory: model.address,
       modelKind: model.kind || "goat",
       modelName: model.name || "",
@@ -359,8 +427,8 @@ function LaunchForm({ data, setField, onLaunch, busy, models, modelId, setModelI
               {uploading
                 ? "正在上传到 IPFS…"
                 : imgPreview
-                  ? "已裁成 512×512 PNG；发射时上传 IPFS，并把包含图片、简介、Twitter / Telegram 的元数据 CID 写入代币合约。"
-                  : "点左侧方框选图（最大 10MB）。不上传也可以发射，但 Flap 上只会显示符号文字头像。"}
+                  ? "已裁成 512×512 PNG；发射时上传 IPFS，并把包含图片、简介与社交链接的元数据 CID 写入代币合约。"
+                  : "点左侧方框选图（最大 10MB）。不上传图片也可以发射；填写的简介或社交链接仍会写入 IPFS 元数据。"}
             </p>
           </div>
         </div>
@@ -469,13 +537,37 @@ function LaunchForm({ data, setField, onLaunch, busy, models, modelId, setModelI
       <div className="lf-row">
         <label className="field">
           <span>Twitter / X <em className="opt">选填</em></span>
-          <input name="twitter" value={twitter} onChange={(e) => setField("twitter", e.target.value)} placeholder="https://x.com/…" spellCheck={false} />
+          <input name="twitter" value={twitter} onChange={(e) => setField("twitter", e.target.value)} placeholder="https://x.com/username" spellCheck={false} />
         </label>
         <label className="field">
           <span>Telegram <em className="opt">选填</em></span>
-          <input name="telegram" value={telegram} onChange={(e) => setField("telegram", e.target.value)} placeholder="https://t.me/…" spellCheck={false} />
+          <input name="telegram" value={telegram} onChange={(e) => setField("telegram", e.target.value)} placeholder="https://t.me/username" spellCheck={false} />
         </label>
       </div>
+      <div className="lf-row">
+        <label className="field">
+          <span>GitHub <em className="opt">选填</em></span>
+          <input name="github" value={github} onChange={(e) => setField("github", e.target.value)} placeholder="https://github.com/username" spellCheck={false} />
+        </label>
+        <label className="field">
+          <span>YouTube <em className="opt">选填</em></span>
+          <input name="youtube" value={youtube} onChange={(e) => setField("youtube", e.target.value)} placeholder="https://www.youtube.com/@channel" spellCheck={false} />
+        </label>
+      </div>
+      <div className="lf-row">
+        <label className="field">
+          <span>DeBox <em className="opt">选填</em></span>
+          <input name="debox" value={debox} onChange={(e) => setField("debox", e.target.value)} placeholder="https://m.debox.pro/group?id=groupid" spellCheck={false} />
+        </label>
+        <label className="field">
+          <span>网站 <em className="opt">选填</em></span>
+          <input name="website" value={website} onChange={(e) => setField("website", e.target.value)} placeholder="https://example.com" spellCheck={false} />
+        </label>
+      </div>
+      <label className="field">
+        <span>Ave 社群 <em className="opt">选填</em></span>
+        <input name="aveCommunity" value={aveCommunity} onChange={(e) => setField("aveCommunity", e.target.value)} placeholder="https://c.ave.ai/..." spellCheck={false} />
+      </label>
 
       <label className="agree">
         <input name="agree" type="checkbox" checked={agree} onChange={(e) => setField("agree", e.target.checked)} />
@@ -485,7 +577,7 @@ function LaunchForm({ data, setField, onLaunch, busy, models, modelId, setModelI
       </label>
 
       <button className="btn btn-gold btn-lg btn-block" type="submit" disabled={busy || uploading || !cfgValid.factory}>
-        {uploading ? "图片上传中…" : busy ? "发射进行中…" : !cfgValid.factory ? "当前网络暂不支持发射" : "开始发射 →"}
+        {uploading ? "上传元数据中…" : busy ? "发射进行中…" : !cfgValid.factory ? "当前网络暂不支持发射" : "开始发射 →"}
       </button>
       <p className="muted sm center">发射会连续请求你的钱包签名 1 次（模拟不签名）。预计 gas ≈ 4.7M，按 0.1 gwei 约 0.0005 {cfg.symbol}。</p>
     </form>
@@ -737,7 +829,7 @@ export default function Launch() {
   useEffect(() => {
     if (models.length && !models.some((m) => m.id === modelId)) setModelId(models[0].id);
   }, [models, modelId]);
-  const [form, setForm] = useState({ name: "", symbol: "", desc: "", buy: "0", tax: 5, divShare: 50, goatShare: 40, twitter: "", telegram: "", agree: false, imgBlob: null, imgPreview: "", imgThumb: "" });
+  const [form, setForm] = useState({ name: "", symbol: "", desc: "", buy: "0", tax: 5, divShare: 50, goatShare: 40, twitter: "", telegram: "", website: "", github: "", youtube: "", debox: "", aveCommunity: "", agree: false, imgBlob: null, imgPreview: "", imgThumb: "" });
   const setField = useCallback((k, v) => setForm((f) => ({ ...f, [k]: v })), []);
   const [job, setJob] = useState(null);
 
@@ -819,7 +911,7 @@ export default function Launch() {
           } catch (_) {}
         }
 
-        pushMine({ token, vault, tx: txHash, name: f.name, symbol: f.symbol, desc: f.desc, meta: f.meta || "", image: f.imageThumb || "", twitter: f.twitter, telegram: f.telegram, chainId: cfg.chainId, at: Date.now(), factory: launchFactory, model: f.modelName || "", dividendBps: f.divBps, lpBps: f.lpBps, ownBurnBps: f.ownBurnBps, supportBps: f.supportBps });
+        pushMine({ token, vault, tx: txHash, name: f.name, symbol: f.symbol, desc: f.desc, meta: f.meta || "", image: f.imageThumb || "", twitter: f.twitter, telegram: f.telegram, website: f.website, github: f.github, youtube: f.youtube, debox: f.debox, aveCommunity: f.aveCommunity, chainId: cfg.chainId, at: Date.now(), factory: launchFactory, model: f.modelName || "", dividendBps: f.divBps, lpBps: f.lpBps, ownBurnBps: f.ownBurnBps, supportBps: f.supportBps });
         update({ status: "done", token, vault });
         toast("ok", `发射成功：${f.symbol} · ${shortAddr(token)}`);
         refresh();
