@@ -10,6 +10,7 @@ import {
   hexlify,
   keccak256,
   parseEther,
+  formatEther,
   randomBytes,
   toBeHex,
   isAddress,
@@ -30,6 +31,87 @@ const MKT_BPS = 10000; // 全部税进金库：生态/市值 100%，Flap 侧 0 �
 const DEFLATION_BPS = 0;
 const LP_BPS = 0;
 const SUPPLY_READONLY = "1,000,000,000";
+
+// 创建者首买：与 Flap 官方 BNB 曲线（curveType 20）一致，最多可买 800M 枚
+const CREATOR_MAX_TOKENS = 800_000_000n;
+const CURVE_SUPPLY = 1_000_000_000n;
+const CURVE_H = 107_036_752n;
+const CURVE_K_X100 = 679_720_565_728n; // 6,797,205,657.28 × 100
+const CURVE_R_X100 = 614n; // 6.14 × 100
+const BUY_FEE_RATE_PCT = 1; // Flap BSC 协议买入费率 1%（另加代币买卖税）
+
+function creatorFeePct(tax) {
+  const t = Number(tax);
+  return BUY_FEE_RATE_PCT + (Number.isFinite(t) ? Math.min(10, Math.max(1, t)) : 5);
+}
+
+// 输入代币数量（整枚）→ 需要支付的 BNB（wei，向上取整）
+function quoteForCreatorTokens(tokens, feePct) {
+  if (tokens <= 0n) return 0n;
+  const t = tokens > CREATOR_MAX_TOKENS ? CREATOR_MAX_TOKENS : tokens;
+  const remaining = (CURVE_SUPPLY + CURVE_H - t) * 10n ** 18n;
+  if (remaining <= 0n) return 0n;
+  const base = (CURVE_K_X100 * 10n ** 36n - CURVE_R_X100 * 10n ** 18n * remaining) / (100n * remaining);
+  if (base <= 0n) return 0n;
+  const keep = 100n - BigInt(feePct);
+  return (base * 100n + keep - 1n) / keep;
+}
+
+// 输入 BNB（wei）→ 能买到的代币数量（整枚，向下取整，封顶 800M）
+function creatorTokensForQuote(quoteWei, feePct) {
+  if (quoteWei <= 0n) return 0n;
+  const keep = 100n - BigInt(feePct);
+  const net = (quoteWei * keep) / 100n;
+  const denom = net + CURVE_R_X100 * 10n ** 16n;
+  if (denom <= 0n) return 0n;
+  const consumed = (CURVE_K_X100 * 10n ** 16n) / denom;
+  const got = CURVE_SUPPLY + CURVE_H - consumed;
+  if (got <= 0n) return 0n;
+  return got > CREATOR_MAX_TOKENS ? CREATOR_MAX_TOKENS : got;
+}
+
+// 输入框用的 BNB 字符串（截断到 6 位小数，不会超过原值）
+function bnbInputValue(wei) {
+  if (wei <= 0n) return "0";
+  const s = formatEther(wei);
+  const [i, f = ""] = s.split(".");
+  const cut = f.slice(0, 6).replace(/0+$/, "");
+  return cut ? `${i}.${cut}` : i;
+}
+
+function parseCreatorBuy(unit, value, tax) {
+  const feePct = creatorFeePct(tax);
+  const maxQuote = quoteForCreatorTokens(CREATOR_MAX_TOKENS, feePct);
+  const raw = String(value || "").trim();
+  if (unit === "token") {
+    if (!/^\d+$/.test(raw)) return { feePct, maxQuote, tokens: 0n, quoteWei: 0n, valid: false, overMax: false };
+    const tokens = BigInt(raw);
+    const overMax = tokens > CREATOR_MAX_TOKENS;
+    return {
+      feePct,
+      maxQuote,
+      tokens: overMax ? CREATOR_MAX_TOKENS : tokens,
+      quoteWei: overMax ? 0n : quoteForCreatorTokens(tokens, feePct),
+      valid: true,
+      overMax,
+    };
+  }
+  if (!/^\d*\.?\d+$/.test(raw)) return { feePct, maxQuote, tokens: 0n, quoteWei: 0n, valid: false, overMax: false };
+  try {
+    const quoteWei = parseEther(raw);
+    const overMax = quoteWei > maxQuote;
+    return {
+      feePct,
+      maxQuote,
+      tokens: overMax ? 0n : creatorTokensForQuote(quoteWei, feePct),
+      quoteWei: overMax ? 0n : quoteWei,
+      valid: true,
+      overMax,
+    };
+  } catch (_) {
+    return { feePct, maxQuote, tokens: 0n, quoteWei: 0n, valid: false, overMax: false };
+  }
+}
 
 // 两种模型统一：平台维护费 10% 固定 + 回购羊王 20% 固定，剩余 70% 由开发者在发射时自由分配
 //   - 销毁分红：70% 在 销毁分红 BNB / 自动做市 之间分配（默认 50/20）
@@ -247,7 +329,7 @@ function buildPortalTuple({ name, symbol, meta = "", salt, quoteAmt, buyRate, se
 // ---------------------------------------------------------------- 表单（受控：值提升到页面，供预览卡实时显示）
 function LaunchForm({ data, setField, onLaunch, busy, models, modelId, setModelId }) {
   const { cfg, cfgValid, wallet, toast } = useApp();
-  const { name, symbol, desc, buy, tax, twitter, telegram, website, github, youtube, debox, aveCommunity, agree, imgBlob, imgPreview } = data;
+  const { name, symbol, desc, buy, buyUnit = "token", tax, twitter, telegram, website, github, youtube, debox, aveCommunity, agree, imgBlob, imgPreview } = data;
   const [uploading, setUploading] = useState(false);
   const model = models.find((m) => m.id === modelId) || models[0] || null;
   const divShare = Number.isFinite(Number(data.divShare)) ? Math.min(FLEX_SHARE, Math.max(0, Math.round(Number(data.divShare)))) : 50;
@@ -258,19 +340,39 @@ function LaunchForm({ data, setField, onLaunch, busy, models, modelId, setModelI
   const isFlexGoat = !!(model && model.kind === "goat" && model.flexibleSplit);
 
   const sym = symbol.trim().toUpperCase();
-  const quoteAmt = useMemo(() => {
-    try {
-      if (!/^\d*\.?\d+$/.test(buy.trim())) return 0n;
-      return parseEther(buy.trim());
-    } catch (_) {
-      return 0n;
-    }
-  }, [buy]);
+  const buyParsed = useMemo(() => parseCreatorBuy(buyUnit, buy, tax), [buyUnit, buy, tax]);
+  const quoteAmt = buyParsed.quoteWei;
   const balanceEnough = wallet.address && wallet.chainId === cfg.chainId ? wallet.balance >= quoteAmt : true;
   const nameErr = !name.trim() ? "请填写代币名称" : name.trim().length > 32 ? "名称最多 32 个字符" : "";
   const symErr = !sym ? "请填写代币符号" : !/^[A-Z0-9]{1,10}$/.test(sym) ? "符号只能是大写字母/数字，最多 10 位" : "";
-  const buyValid = /^\d*\.?\d+$/.test((buy || "").trim());
-  const buyErr = !buyValid ? "首买金额格式不对（不首买填 0）" : !balanceEnough ? "钱包余额不足以支付首买金额 + gas" : "";
+  const buyErr = !buyParsed.valid
+    ? (buyUnit === "token" ? "首买数量格式不对（请填整数代币数量）" : "首买金额格式不对（不首买填 0）")
+    : buyParsed.overMax
+      ? (buyUnit === "token"
+        ? "最多可购买 800M 枚代币"
+        : `超过上限：购买 800M 枚代币最高需 ${fmtBnb(buyParsed.maxQuote, 4)} ${cfg.symbol}`)
+      : !balanceEnough
+        ? "报价代币余额不足，请减少购买数量或充值后再发射"
+        : "";
+
+  const switchBuyUnit = () => {
+    if (buyUnit === "token") {
+      const p = parseCreatorBuy("token", buy, tax);
+      setField("buy", p.tokens > 0n ? bnbInputValue(quoteForCreatorTokens(p.tokens, p.feePct)) : "0");
+      setField("buyUnit", "quote");
+    } else {
+      const p = parseCreatorBuy("quote", buy, tax);
+      setField("buy", p.tokens > 0n ? p.tokens.toString() : "0");
+      setField("buyUnit", "token");
+    }
+  };
+  const setBuyPercent = (pct) => {
+    if (buyUnit === "token") {
+      setField("buy", ((CREATOR_MAX_TOKENS * BigInt(pct)) / 100n).toString());
+    } else {
+      setField("buy", bnbInputValue((buyParsed.maxQuote * BigInt(pct)) / 100n));
+    }
+  };
 
   const onPickImage = async (e) => {
     const file = e.target.files && e.target.files[0];
@@ -349,6 +451,8 @@ function LaunchForm({ data, setField, onLaunch, busy, models, modelId, setModelI
       imageThumb: data.imgThumb || "",
       desc: desc.trim().slice(0, 200),
       quoteAmt,
+      buyUnit,
+      buyTokens: buyParsed.tokens,
       buyRate: tax * 100, // 链上税率 = 所选模型税（1%–10%），平台维护费从金库分配里出，不额外加税
       sellRate: tax * 100,
       twitter: links.twitter,
@@ -452,16 +556,51 @@ function LaunchForm({ data, setField, onLaunch, busy, models, modelId, setModelI
         <textarea name="desc" value={desc} maxLength={200} rows={2} onChange={(e) => setField("desc", e.target.value)} placeholder="一句话介绍这枚代币…" />
       </label>
 
-      <div className="lf-row">
-        <label className="field">
-          <span>总供应量 <em className="opt">Flap 税币模板固定，不可修改</em></span>
-          <input name="supply" value={SUPPLY_READONLY} readOnly className="readonly mono" />
-        </label>
-        <label className="field">
-          <span>首买金额（{cfg.symbol}） <em className="opt">选填 · 填 0 表示发射时不首买</em></span>
-          <input name="buy" value={buy} inputMode="decimal" onChange={(e) => setField("buy", e.target.value.replace(/[^\d.]/g, ""))} placeholder="0（不首买）" className="mono" />
-          {buyErr && buy ? <em className="err-note">{buyErr}</em> : null}
-        </label>
+      <label className="field">
+        <span>总供应量 <em className="opt">Flap 税币模板固定，不可修改</em></span>
+        <input name="supply" value={SUPPLY_READONLY} readOnly className="readonly mono" />
+      </label>
+
+      <div className="field">
+        <span>创建者代币购买 <em className="opt">选填 · 最多可购买 800M 枚；超额支付将自动退回</em></span>
+        <p className="muted sm" style={{ margin: 0 }}>创建者少量买入有助于减少抢跑，提高代币发行安全性。可输入想买的代币数量，或点击右侧切换为按 {cfg.symbol} 金额购买。</p>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
+          <span className="sm" style={{ color: "#c7d0e2" }}>购买数量（{buyUnit === "token" ? "代币" : cfg.symbol}）</span>
+          <span className="mono sm" style={{ color: buyErr && !balanceEnough ? "#fca5a5" : "var(--muted)" }}>
+            余额：{wallet.address ? fmtBnb(wallet.balance, 6) : "—"} {cfg.symbol}
+          </span>
+        </div>
+        <div className="lf-buy-box">
+          <input
+            name="buy"
+            value={buy}
+            inputMode={buyUnit === "token" ? "numeric" : "decimal"}
+            onChange={(e) => setField("buy", buyUnit === "token" ? e.target.value.replace(/[^\d]/g, "") : e.target.value.replace(/[^\d.]/g, ""))}
+            placeholder={buyUnit === "token" ? "800000000" : "0（不首买）"}
+            className="mono"
+          />
+          <button type="button" className="lf-buy-toggle" onClick={switchBuyUnit} title="切换首买输入单位">
+            ⇄ {buyUnit === "token" ? "代币" : cfg.symbol}
+          </button>
+        </div>
+        <div className="lf-buy-shortcuts">
+          {[25, 50, 75, 100].map((pct) => (
+            <button key={pct} type="button" className="btn btn-ghost btn-sm" onClick={() => setBuyPercent(pct)}>
+              {pct === 100 ? "最大" : `${pct}%`}
+            </button>
+          ))}
+        </div>
+        <div className="lf-buy-meta mono">
+          <span className="muted">
+            {buyUnit === "token"
+              ? `预计支付：${buyParsed.valid && !buyParsed.overMax ? fmtBnb(quoteAmt, 4) : "—"} ${cfg.symbol}`
+              : `预计获得：${buyParsed.valid && !buyParsed.overMax ? fmtInt(buyParsed.tokens) : "—"} 枚`}
+          </span>
+          <span className="muted">
+            {buyUnit === "token" ? `最高：${fmtInt(CREATOR_MAX_TOKENS)} 枚` : `最高：约 ${fmtBnb(buyParsed.maxQuote, 4)} ${cfg.symbol}`}
+          </span>
+        </div>
+        {buyErr && buy ? <em className="err-note">{buyErr}</em> : null}
       </div>
 
       <div className="field">
@@ -572,7 +711,7 @@ function LaunchForm({ data, setField, onLaunch, busy, models, modelId, setModelI
       <label className="agree">
         <input name="agree" type="checkbox" checked={agree} onChange={(e) => setField("agree", e.target.checked)} />
         <span>
-          我知道：参数写入链上后由合约执行、不会再有后台能改；首买金额会在发射的同一笔交易里立刻买入（填 0 则不首买）。
+          我知道：参数写入链上后由合约执行、不会再有后台能改；首买会在发射的同一笔交易里立刻买入（数量/金额填 0 则不首买）。
         </span>
       </label>
 
@@ -593,11 +732,26 @@ function PreviewCard({ form, model }) {
   const [a, b, c] = splitBps(model, form);
   const div = model && model.kind === "dividend";
   const isFlexDividend = !!(div && model.flexibleSplit);
+  const feePct = creatorFeePct(tax);
+  const maxQuote = quoteForCreatorTokens(CREATOR_MAX_TOKENS, feePct);
   let quoteAmt = 0n;
-  try {
-    const t = (form.buy || "").trim();
-    if (/^\d*\.?\d+$/.test(t)) quoteAmt = parseEther(t);
-  } catch (_) {}
+  let buyTokens = 0n;
+  if (form.buyUnit === "token") {
+    const t = String(form.buy || "").trim();
+    if (/^\d+$/.test(t)) {
+      buyTokens = BigInt(t) > CREATOR_MAX_TOKENS ? CREATOR_MAX_TOKENS : BigInt(t);
+      quoteAmt = quoteForCreatorTokens(buyTokens, feePct);
+    }
+  } else {
+    const t = String(form.buy || "").trim();
+    if (/^\d*\.?\d+$/.test(t)) {
+      try {
+        const q = parseEther(t);
+        quoteAmt = q > maxQuote ? maxQuote : q;
+        buyTokens = creatorTokensForQuote(quoteAmt, feePct);
+      } catch (_) {}
+    }
+  }
   return (
     <aside className="preview card">
       <div className="pv-head">
@@ -613,7 +767,7 @@ function PreviewCard({ form, model }) {
       </div>
       <dl className="kv">
         <dt>总供应量</dt><dd className="mono">{SUPPLY_READONLY} <i>枚</i></dd>
-        <dt>首买金额</dt><dd className="mono">{quoteAmt > 0n ? fmtBnb(quoteAmt, 4) : "不首买（0）"} {quoteAmt > 0n ? <i>{cfg.symbol}</i> : null}</dd>
+        <dt>首买代币 / 支付</dt><dd className="mono">{quoteAmt > 0n ? <>{fmtInt(buyTokens)} <i>枚 ·</i> {fmtBnb(quoteAmt, 4)} <i>{cfg.symbol}</i></> : "不首买（0）"}</dd>
         <dt>买入税 / 卖出税</dt><dd className="mono">{tax}% / {tax}%</dd>
         <dt>金库实收分配</dt><dd className="mono">平台 {FLEX_PLATFORM_PCT}% · {100 - FLEX_PLATFORM_PCT}% 模型</dd>
         <dt>金库模型</dt><dd className="mono">{model ? `${model.name} · ` : "—"}{a / 100} / {b / 100} / {c / 100} <i>{div ? "销毁分红 / 做市 / 羊王" : "销毁 / 羊王 / 托底"}</i></dd>
@@ -829,7 +983,7 @@ export default function Launch() {
   useEffect(() => {
     if (models.length && !models.some((m) => m.id === modelId)) setModelId(models[0].id);
   }, [models, modelId]);
-  const [form, setForm] = useState({ name: "", symbol: "", desc: "", buy: "0", tax: 5, divShare: 50, goatShare: 40, twitter: "", telegram: "", website: "", github: "", youtube: "", debox: "", aveCommunity: "", agree: false, imgBlob: null, imgPreview: "", imgThumb: "" });
+  const [form, setForm] = useState({ name: "", symbol: "", desc: "", buy: "0", buyUnit: "token", tax: 5, divShare: 50, goatShare: 40, twitter: "", telegram: "", website: "", github: "", youtube: "", debox: "", aveCommunity: "", agree: false, imgBlob: null, imgPreview: "", imgThumb: "" });
   const setField = useCallback((k, v) => setForm((f) => ({ ...f, [k]: v })), []);
   const [job, setJob] = useState(null);
 
@@ -911,7 +1065,7 @@ export default function Launch() {
           } catch (_) {}
         }
 
-        pushMine({ token, vault, tx: txHash, name: f.name, symbol: f.symbol, desc: f.desc, meta: f.meta || "", image: f.imageThumb || "", twitter: f.twitter, telegram: f.telegram, website: f.website, github: f.github, youtube: f.youtube, debox: f.debox, aveCommunity: f.aveCommunity, chainId: cfg.chainId, at: Date.now(), factory: launchFactory, model: f.modelName || "", dividendBps: f.divBps, lpBps: f.lpBps, ownBurnBps: f.ownBurnBps, supportBps: f.supportBps });
+        pushMine({ token, vault, tx: txHash, name: f.name, symbol: f.symbol, desc: f.desc, meta: f.meta || "", image: f.imageThumb || "", twitter: f.twitter, telegram: f.telegram, website: f.website, github: f.github, youtube: f.youtube, debox: f.debox, aveCommunity: f.aveCommunity, buyUnit: f.buyUnit || "token", buyTokens: f.buyTokens ? f.buyTokens.toString() : "0", quoteAmt: f.quoteAmt ? f.quoteAmt.toString() : "0", chainId: cfg.chainId, at: Date.now(), factory: launchFactory, model: f.modelName || "", dividendBps: f.divBps, lpBps: f.lpBps, ownBurnBps: f.ownBurnBps, supportBps: f.supportBps });
         update({ status: "done", token, vault });
         toast("ok", `发射成功：${f.symbol} · ${shortAddr(token)}`);
         refresh();
