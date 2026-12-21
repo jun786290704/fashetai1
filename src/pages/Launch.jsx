@@ -480,14 +480,14 @@ function LaunchForm({ data, setField, onLaunch, busy, models, modelId, setModelI
       <label className="agree">
         <input name="agree" type="checkbox" checked={agree} onChange={(e) => setField("agree", e.target.checked)} />
         <span>
-          我知道：参数写入链上后由合约执行、不会再有后台能改；首买金额会在发射的同一笔交易里立刻买入（填 0 则不首买）；测试网的 Flap 税币模板存在「卖出可能失败」的已知场地限制。
+          我知道：参数写入链上后由合约执行、不会再有后台能改；首买金额会在发射的同一笔交易里立刻买入（填 0 则不首买）。
         </span>
       </label>
 
       <button className="btn btn-gold btn-lg btn-block" type="submit" disabled={busy || uploading || !cfgValid.factory}>
         {uploading ? "图片上传中…" : busy ? "发射进行中…" : !cfgValid.factory ? "当前网络暂不支持发射" : "开始发射 →"}
       </button>
-      <p className="muted sm center">发射会连续请求你的钱包签名 1 次（模拟不签名）。预计 gas ≈ 4.7M，按测试网 0.1 gwei 约 0.0005 {cfg.symbol}。</p>
+      <p className="muted sm center">发射会连续请求你的钱包签名 1 次（模拟不签名）。预计 gas ≈ 4.7M，按 0.1 gwei 约 0.0005 {cfg.symbol}。</p>
     </form>
   );
 }

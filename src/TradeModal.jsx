@@ -90,7 +90,7 @@ export default function TradeModal({ token, onClose }) {
         setQ({ loading: false, out: BigInt(out), err: BigInt(out) === 0n ? "Portal 报价为 0" : "" });
       } catch (e) {
         if (my !== seq.current) return;
-        setQ({ loading: false, out: 0n, err: s === "sell" ? "暂无报价（卖单在测试网可能 revert，属已知场地限制）" : "暂无报价（该代币可能还没有可成交的池子）" });
+        setQ({ loading: false, out: 0n, err: "暂无报价（该代币可能还没有可成交的池子）" });
       }
     },
     [portal, provider, coin]

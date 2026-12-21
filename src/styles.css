@@ -169,6 +169,7 @@ code { font-family: var(--mono); }
   font-size: 13px; color: var(--ink); padding-right: 4px;
 }
 .netpill select option { background: #0c1226; color: var(--ink); }
+.netpill .netpill-text { font-size: 13px; font-weight: 500; color: var(--ink); padding-right: 8px; white-space: nowrap; }
 .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: var(--dim); flex-shrink: 0; }
 .dot.blue { background: var(--blue); box-shadow: 0 0 10px var(--blue); }
 .dot.gold { background: var(--gold); box-shadow: 0 0 10px var(--gold); }

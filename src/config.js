@@ -1,44 +1,6 @@
 // 网络预设、外部链接、本地存储键
+// 前端只提供 BSC 主网（chainId 56），已移除 BSC 测试网（chainId 97）入口。
 export const PRESETS = {
-  97: {
-    chainId: 97,
-    name: "BSC 测试网",
-    short: "Testnet",
-    symbol: "tBNB",
-    usd: "USDT",
-    tag: "Testnet",
-    rpc: "https://bsc-testnet-rpc.publicnode.com",
-    trade: "0x5bEacaF7ABCbB3aB280e80D007FD31fcE26510e9", // Flap 交易 Portal（也是 CREATE2 部署方）
-    vaultPortal: "0x027e3704fC5C16522e9393d04C60A3ac5c0d775f", // Flap VaultPortal（发币入口）
-    taxImpl: "0xE6Ff967a887084c16D0fD71548CF709542cc1557", // 税币实现（EIP-1167 克隆目标）
-    factory: "0x7E5A343378146079B20D940938E58077A3A9E715", // 羊王金库工厂（BeaconProxy 灵活分账版：平台 10% 固定 · 羊王 20% 固定 · 70% 本币销毁/托底自选）
-    // 一个发射台可以挂多个金库工厂，每个工厂 = 一种金库模型；发射时选哪个就用哪个 vaultFactory。
-    // 只保留现役两座 Beacon 工厂；早期历史工厂与旧金库已下线，不再展示也不再扫描。
-    factories: [
-      {
-        id: "goat",
-        kind: "goat",
-        name: "托底与销毁机制",
-        tagline: "平台 10% 固定 · 回购羊王 20% 固定 · 剩余 70% 由开发者自选：本币销毁 / 托底（默认 40/30）",
-        address: "0x7E5A343378146079B20D940938E58077A3A9E715",
-        bps: [4000, 2000, 3000],
-        flexibleSplit: true,
-      },
-      {
-        id: "dividend",
-        kind: "dividend",
-        name: "销毁分红",
-        tagline: "平台 10% 固定 · 回购羊王 20% 固定 · 剩余 70% 由开发者自选：销毁分红 BNB / 自动做市（默认 50/20）",
-        address: "0xEb075c642C6f0D2fC289df40B109c70618a3340A",
-        bps: [5000, 2000, 2000],
-        flexibleSplit: true,
-      },
-    ],
-    board: "0x2222264B9Cd2467431Cb8c3eDDFc0B95fcDcDAA0", // 羊王榜 V3（测试网用主网真实 BNB/USDT 汇率钉值，多工厂按 USDT 市值排名）
-    explorer: "https://testnet.bscscan.com",
-    explorerName: "BscScan 测试网",
-    currency: "tBNB",
-  },
   56: {
     chainId: 56,
     name: "BSC 主网",

@@ -19,7 +19,7 @@ function useNow(ms = 1000) {
 }
 
 function Hero({ onGoBoard }) {
-  const { data, cfg, chainId, toast } = useApp();
+  const { data, cfg, toast } = useApp();
   const rows = data.rows;
   const board = data.board;
   const now = useNow();
@@ -139,7 +139,6 @@ function Hero({ onGoBoard }) {
           )}
         </div>
       </div>
-      {chainId === 97 ? null : null}
     </section>
   );
 }
@@ -1002,8 +1001,8 @@ export default function Home() {
         ) : null}
         {!cfgValid.factory && !data.loading ? (
           <div className="banner warn card">
-            <b>当前网络（{cfg.name} · chainId {cfg.chainId}）暂未开放发射。</b>
-            请切换到 BSC 测试网体验完整功能。
+            <b>当前网络（{cfg.name} · chainId {cfg.chainId}）配置异常：未找到可用金库工厂。</b>
+            请检查前端配置中的工厂地址。
           </div>
         ) : null}
 

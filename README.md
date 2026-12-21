@@ -12,16 +12,18 @@ Web3 链游发射平台「羊王发射台」的前端页面（React 18 + ethers 
 - **已发射代币**：按模型筛选、搜索、查看金库与市值。
 - **机制文档**：模型说明、费用拆分、合约地址。
 
-## 网络与合约（内置预设，页面不提供自定义配置）
+## 网络与合约（内置预设，仅 BSC 主网，页面不提供自定义配置与网络切换）
 
-| 项 | BSC 主网（chainId 56） | BSC 测试网（chainId 97） |
-| --- | --- | --- |
-| RPC | `https://bsc-dataseed.bnbchain.org` | `https://bsc-testnet-rpc.publicnode.com` |
-| Portal / VaultPortal / 税币实现 | Flap 官方主网合约 | Flap 官方测试网合约 |
-| 托底与销毁金库工厂 | `0xE589384E73c4dd7C8B5292d11fA7063f8BF23cE4` | `0x7E5A343378146079B20D940938E58077A3A9E715` |
-| 销毁分红金库工厂 | `0xe07ff971Ccf8BC8949823C051bF64857bA9D3825` | `0xEb075c642C6f0D2fC289df40B109c70618a3340A` |
-| 榜单合约（GoatLeaderBoardV2） | `0xAecE5A19A6a8e15C494A5b1792023Bf0e1656B31` | `0x2222264B9Cd2467431Cb8c3eDDFc0B95fcDcDAA0` |
-| 执行器（GoatBatchExecutor） | `0xdbCd166d5FcC2a79c41B3b6D9F8c7FC1cbe0dc82` | `0x81ee821be88D1D0a88d79d39431eA6b697b04742` |
+| 项 | BSC 主网（chainId 56） |
+| --- | --- |
+| RPC | `https://bsc-dataseed.bnbchain.org` |
+| Portal / VaultPortal / 税币实现 | Flap 官方主网合约 |
+| 托底与销毁金库工厂 | `0xE589384E73c4dd7C8B5292d11fA7063f8BF23cE4` |
+| 销毁分红金库工厂 | `0xe07ff971Ccf8BC8949823C051bF64857bA9D3825` |
+| 榜单合约（GoatLeaderBoardV3） | `0xAecE5A19A6a8e15C494A5b1792023Bf0e1656B31` |
+| 执行器（GoatBatchExecutor） | `0xdbCd166d5FcC2a79c41B3b6D9F8c7FC1cbe0dc82` |
+
+> BSC 测试网（chainId 97）入口已移除；旧缓存选过测试网的用户会自动回到主网。
 
 两座金库工厂均为灵活分账版：平台维护 10%（写死）+ 回购羊王 20%（写死）+ 剩余 70% 由开发者在发射时用 `vaultData` 自选。首买金额可为 0（不首买），仅付 gas。
 

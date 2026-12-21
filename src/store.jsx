@@ -10,12 +10,8 @@ const Ctx = createContext(null);
 export const useApp = () => useContext(Ctx);
 
 function loadSaved() {
-  try {
-    const raw = JSON.parse(localStorage.getItem(STORE_KEY) || "{}");
-    return { chainId: raw.chainId === 56 ? 56 : 97 };
-  } catch (_) {
-    return { chainId: 97 };
-  }
+  // 仅支持 BSC 主网：旧缓存里即使选过测试网也强制回主网
+  return { chainId: 56 };
 }
 
 function getEth() {
@@ -34,8 +30,8 @@ export function AppProvider({ children }) {
     } catch (_) {}
   }, []);
 
-  const chainId = saved.chainId;
-  const preset = PRESETS[chainId] || PRESETS[97];
+  const chainId = 56;
+  const preset = PRESETS[56];
   // 合约地址与 RPC 一律来自内置预设，页面不提供任何自定义配置入口
   const cfg = useMemo(() => {
     const factories = Array.isArray(preset.factories) ? preset.factories.slice() : [];
@@ -168,8 +164,8 @@ export function AppProvider({ children }) {
             params: [
               {
                 chainId: hex,
-                chainName: cfg.chainId === 56 ? "BNB Smart Chain Mainnet" : "BNB Smart Chain Testnet",
-                nativeCurrency: { name: "BNB", symbol: cfg.chainId === 56 ? "BNB" : "tBNB", decimals: 18 },
+                chainName: "BNB Smart Chain Mainnet",
+                nativeCurrency: { name: "BNB", symbol: "BNB", decimals: 18 },
                 rpcUrls: [preset.rpc],
                 blockExplorerUrls: [preset.explorer],
               },
@@ -211,13 +207,10 @@ export function AppProvider({ children }) {
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 5200);
   }, []);
 
-  // ---------- 网络切换（配置固定，只允许在测试网/主网之间切换） ----------
-  const setChainId = useCallback(
-    (id) => {
-      persist({ ...saved, chainId: id === 56 ? 56 : 97 });
-    },
-    [saved, persist]
-  );
+  // ---------- 网络切换（已固定 BSC 主网，不再支持切换测试网） ----------
+  const setChainId = useCallback(() => {
+    persist({ chainId: 56 });
+  }, [persist]);
 
   const cfgValid = {
     factory: Array.isArray(cfg.factories) && cfg.factories.some((f) => isAddr(f.address)),

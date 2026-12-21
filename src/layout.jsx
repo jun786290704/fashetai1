@@ -66,7 +66,7 @@ const MENU = [
 ];
 
 export function Header({ page }) {
-  const { cfg, chainId, setChainId, data, refresh, toast } = useApp();
+  const { cfg, data, refresh, toast } = useApp();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef(null);
   const isLaunch = page === "launch";
@@ -131,12 +131,9 @@ export function Header({ page }) {
             ))}
           </nav>
           <div className="topbar-right">
-            <span className="netpill" title="当前读取/写入的网络">
-              <i className={`dot ${chainId === 97 ? "blue" : "gold"}`} />
-              <select value={chainId} onChange={(e) => setChainId(Number(e.target.value))} aria-label="切换网络">
-                <option value={97}>BSC 测试网</option>
-                <option value={56}>BSC 主网</option>
-              </select>
+            <span className="netpill" title="当前网络">
+              <i className="dot gold" />
+              <b className="netpill-text">BSC 主网</b>
             </span>
             <WalletButton />
             <button className="btn btn-ghost btn-sm only-desktop" onClick={() => { refresh(); toast("info", "正在刷新链上数据…"); }} disabled={data.loading}>
