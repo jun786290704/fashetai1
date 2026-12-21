@@ -144,7 +144,7 @@ function validateSocialLinks(form) {
 async function normalizeImage(file) {
   if (!file) throw new Error("没有选择图片");
   if (!/^image\/(png|jpeg|webp|gif)$/i.test(file.type || "")) throw new Error("仅支持 PNG / JPG / WebP / GIF 图片");
-  if (file.size > 10 * 1024 * 1024) throw new Error("图片不能超过 10MB");
+  if (file.size > 3 * 1024 * 1024) throw new Error("图片不能超过 3MB");
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise((resolve, reject) => {
@@ -428,7 +428,7 @@ function LaunchForm({ data, setField, onLaunch, busy, models, modelId, setModelI
                 ? "正在上传到 IPFS…"
                 : imgPreview
                   ? "已裁成 512×512 PNG；发射时上传 IPFS，并把包含图片、简介与社交链接的元数据 CID 写入代币合约。"
-                  : "点左侧方框选图（最大 10MB）。不上传图片也可以发射；填写的简介或社交链接仍会写入 IPFS 元数据。"}
+                  : "点左侧方框选图（最大 3MB）。不上传图片也可以发射；填写的简介或社交链接仍会写入 IPFS 元数据。"}
             </p>
           </div>
         </div>
