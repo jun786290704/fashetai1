@@ -12,14 +12,14 @@ export const PRESETS = {
     trade: "0xe2cE6ab80874Fa9Fa2aAE65D277Dd6B8e65C9De0",
     vaultPortal: "0x90497450f2a706f1951b5bdda52B4E5d16f34C06",
     taxImpl: "0x024f18294970B5c76c0691b87f138A0317156422",
-    factory: "0xE589384E73c4dd7C8B5292d11fA7063f8BF23cE4", // 羊王金库工厂（主网 BeaconProxy 灵活分账版：平台 10% 固定 · 羊王 20% 固定 · 70% 本币销毁/托底自选）
+    factory: "0x444CefA6c3f494787553036F96EA6D7e50D2ee93", // 羊王金库工厂（主网 BeaconProxy 灵活分账版：平台 10% 固定 · 羊王 20% 固定 · 70% 本币销毁/托底自选）
     factories: [
       {
         id: "goat",
         kind: "goat",
         name: "托底与销毁机制",
         tagline: "平台 10% 固定 · 回购羊王 20% 固定 · 剩余 70% 由开发者自选：本币销毁 / 托底（默认 40/30）",
-        address: "0xE589384E73c4dd7C8B5292d11fA7063f8BF23cE4",
+        address: "0x444CefA6c3f494787553036F96EA6D7e50D2ee93",
         bps: [4000, 2000, 3000],
         flexibleSplit: true,
       },
@@ -28,12 +28,12 @@ export const PRESETS = {
         kind: "dividend",
         name: "销毁分红",
         tagline: "平台 10% 固定 · 回购羊王 20% 固定 · 剩余 70% 由开发者自选：销毁分红 BNB / 自动做市（默认 50/20）",
-        address: "0xe07ff971Ccf8BC8949823C051bF64857bA9D3825",
+        address: "0x7B5cec5aa6620E93BE34e110EF601B220a201d9c",
         bps: [5000, 2000, 2000],
         flexibleSplit: true,
       },
     ],
-    board: "0xAecE5A19A6a8e15C494A5b1792023Bf0e1656B31", // 羊王榜 V3 主网（USDT 结算 + 真实 BNB/USDT 汇率钉值）
+    board: "0xa995ee7f44c3b0484bb8b9eb42df2c9e3c10a236", // 羊王榜 V3 主网（USDT 结算 + 真实 BNB/USDT 汇率钉值）
     explorer: "https://bscscan.com",
     explorerName: "BscScan",
     currency: "BNB",
