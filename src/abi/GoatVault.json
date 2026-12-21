@@ -621,6 +621,19 @@
   },
   {
     "inputs": [],
+    "name": "SUPPORT_RECOVER_BPS",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
     "name": "band",
     "outputs": [
       {
@@ -652,6 +665,11 @@
         "internalType": "uint256",
         "name": "reserve",
         "type": "uint256"
+      },
+      {
+        "internalType": "bool",
+        "name": "defending",
+        "type": "bool"
       }
     ],
     "stateMutability": "view",
