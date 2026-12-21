@@ -462,7 +462,7 @@ function LaunchForm({ data, setField, onLaunch, busy, models, modelId, setModelI
         {model && model.kind === "dividend" ? (
           <p className="muted sm">每笔交易按 <b className="mono">{tax}%</b> 收税（买 / 卖同率）：Flap 税引擎先抽 5%，其余打给金库；金库把实收税额分 4 份：<b>平台维护 {FLEX_PLATFORM_PCT}%（固定·服务器与网站维护）</b>、<b>销毁分红 {a / 100}%</b>（给烧币用户按累计销毁量分 BNB）、<b>自动做市 {b / 100}%</b>（机器人用做市池来回买卖：先买本币再全部卖回 BNB，所得回池滚动，不加池不锁 LP）、<b>回购羊王 {c / 100}%</b>（固定·买入当前羊王并销毁）。合计 100%。</p>
         ) : (
-          <p className="muted sm">每笔交易按 <b className="mono">{tax}%</b> 收税（买 / 卖同率）：Flap 税引擎先抽 5%，其余打给金库；金库把实收税额分 4 份：<b>平台维护 {FLEX_PLATFORM_PCT}%（固定·服务器与网站维护）</b>、<b>本币销毁 {a / 100}%</b>（买回本币打进黑洞）、<b>羊王回购 {b / 100}%</b>（固定·买入当前羊王并销毁）、<b>托底 {c / 100}%</b>（高点回撤 15% 买入 · 持仓均价 +15% 止盈）。合计 100%。</p>
+          <p className="muted sm">每笔交易按 <b className="mono">{tax}%</b> 收税（买 / 卖同率）：Flap 税引擎先抽 5%，其余打给金库；金库把实收税额分 4 份：<b>平台维护 {FLEX_PLATFORM_PCT}%（固定·服务器与网站维护）</b>、<b>本币销毁 {a / 100}%</b>（买回本币打进黑洞）、<b>羊王回购 {b / 100}%</b>（固定·买入当前羊王并销毁）、<b>托底 {c / 100}%</b>（跌破参考高点即买入回购，单笔上限 5 BNB，连续买入到回到高点；涨到持仓均价 +15% 持续卖出直到清空库存）。合计 100%。</p>
         )}
       </div>
 

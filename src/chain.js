@@ -185,6 +185,8 @@ async function readGoatVault(provider, cfg, d, usdtRate = 0n) {
         ref: toUsd(BigInt(pick(bandR, "ref", 3))),
         inventory: BigInt(pick(bandR, "inventory", 4)),
         reserve: BigInt(pick(bandR, "reserve", 5)),
+        defending: Boolean(pick(bandR, "defending", 6)),
+        selling: Boolean(pick(bandR, "selling", 7)),
       }
     : null;
 
