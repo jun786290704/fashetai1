@@ -57,7 +57,7 @@ function WalletButton() {
 }
 
 const MENU = [
-  { id: "home", label: "总览", desc: "平台概览 · 当前羊王", hash: "#top" },
+  { id: "home", label: "首页", desc: "平台首页 · 当前羊王", hash: "#top" },
   { id: "board", label: "金库榜", desc: "按市值排序的全部金库", hash: "#board" },
   { id: "mech", label: "机制", desc: "两种金库模型的分配规则", hash: "#mech" },
   { id: "launched", label: "已发射代币", desc: "本平台发射出来的全部代币", hash: "#launched" },
@@ -148,7 +148,6 @@ export function Header({ page }) {
                 onClick={() => setMenuOpen((v) => !v)}
               >
                 <span className="menu-ico" aria-hidden="true"><i /><i /><i /></span>
-                <span className="menu-lbl">目录</span>
                 <span className={`menu-caret only-desktop ${menuOpen ? "up" : ""}`} aria-hidden="true">▾</span>
               </button>
               {menuOpen ? (
