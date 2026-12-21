@@ -225,7 +225,7 @@ export default function DocsPage() {
             <div className="card docs-box">
               <h3>榜单怎么排序</h3>
               <p>
-                榜单合约（GoatLeaderBoardV2）收录所有金库工厂的金库；每个金库的市值由预言机（Oracle）喂价，榜单按
+                榜单合约（GoatLeaderBoardV3）收录所有金库工厂的金库；每个金库的市值由预言机（Oracle）喂价，榜单按
                 <b> 市值 = 价格 × 供应量 </b> 全局降序排，第 1 名就是市值第一的羊王，榜单只认数字、不认运营后台。市值统一以 <b>USDT</b> 结算（Flap Portal 的 BNB 报价 × PancakeSwap WBNB/USDT 实时汇率）。
               </p>
             </div>
@@ -286,7 +286,7 @@ export default function DocsPage() {
               {cfg.taxImpl ? <CopyBtn text={cfg.taxImpl} label="复制" toast={toast} /> : null}
             </div>
             <div className="docs-addr-row">
-              <span>GoatLeaderBoardV2（全局榜单）</span>
+              <span>GoatLeaderBoardV3（全局榜单）</span>
               <code className="mono">{cfg.board || "—"}</code>
               {cfg.board ? <CopyBtn text={cfg.board} label="复制" toast={toast} /> : null}
             </div>

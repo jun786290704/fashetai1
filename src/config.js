@@ -33,7 +33,7 @@ export const PRESETS = {
         flexibleSplit: true,
       },
     ],
-    board: "0xa995ee7f44c3b0484bb8b9eb42df2c9e3c10a236", // 羊王榜 V3 主网（USDT 结算 + 真实 BNB/USDT 汇率钉值）
+    board: "0x98fcEFCFc9B2C4B30c4e10b15bAeAab655BD1D8A", // 羊王榜 V3 主网（每工厂分页 Top5 + 全局分批合并，实时 BNB/USDT 结算）
     explorer: "https://bscscan.com",
     explorerName: "BscScan",
     currency: "BNB",
@@ -51,3 +51,5 @@ export const MINE_KEY = "goatking.mine.v3";
 
 export const ZERO = "0x0000000000000000000000000000000000000000";
 export const DEAD = "0x000000000000000000000000000000000000dEaD";
+
+

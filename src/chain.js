@@ -4,7 +4,7 @@ import VAULT_ABI from "./abi/GoatVault.json";
 import FACTORY_ABI from "./abi/GoatVaultFactory.json";
 import DIVIDEND_VAULT_ABI from "./abi/GoatDividendVault.json";
 import DIVIDEND_FACTORY_ABI from "./abi/GoatDividendVaultFactory.json";
-import BOARD_ABI from "./abi/GoatLeaderBoardV2.json";
+import BOARD_ABI from "./abi/GoatLeaderBoardV3.json";
 import { isAddr, sameAddr } from "./format.js";
 
 export { VAULT_ABI, FACTORY_ABI, DIVIDEND_VAULT_ABI, DIVIDEND_FACTORY_ABI, BOARD_ABI };
