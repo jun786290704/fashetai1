@@ -249,12 +249,32 @@ function Tank({ title, value, cap, note, tone, children }) {
 
 function BandStrip({ band, marketCap }) {
   if (!band) return <p className="muted sm">band() 读取失败</p>;
-  const { floor, ceiling, ref } = band;
-  if (ref === 0n && ceiling === 0n) {
+  const { floor, ceiling, ref, inventory } = band;
+  if (ref === 0n) {
     return (
       <div className="band">
         <div className="band-track"><span className="band-mark" style={{ left: "50%" }} /></div>
-        <p className="muted sm">托底区间还没初始化：等 keeper 第一次为这个金库注资（support seed）后，合约会记录参考线并展开 ±15% 的下沿 / 上沿。</p>
+        <p className="muted sm">托底还没初始化：等 keeper 第一次调用 support() 后，合约会记录参考高点，并给出回撤 15% 的买入线。</p>
+      </div>
+    );
+  }
+  if (inventory === 0n || ceiling === 0n) {
+    return (
+      <div className="band">
+        <div className="band-track">
+          <span className="band-zone" style={{ left: "0%", width: "50%" }} />
+          <span className="band-ref" style={{ left: "50%" }} title={`参考高点 ${fmtUsd(ref)} USDT`} />
+        </div>
+        <div className="band-labels mono sm">
+          <span>回撤买入线 {fmtUsd(floor, 6)}</span>
+          <span>参考高点 {fmtUsd(ref, 6)}</span>
+          <span>止盈线 —</span>
+        </div>
+        <p className="muted sm">
+          {marketCap <= floor
+            ? "市值从参考高点回撤到买入线下方 → 托底池准备买入。"
+            : "托底暂无持仓：从参考高点回撤 15% 视为大额卖出，托底池自动买入；买入后按持仓均价 +15% 止盈卖出。"}
+        </p>
       </div>
     );
   }
@@ -266,20 +286,20 @@ function BandStrip({ band, marketCap }) {
     <div className="band">
       <div className="band-track">
         <span className="band-zone" style={{ left: "0%", width: `${rel(ref)}%` }} />
-        <span className="band-ref" style={{ left: `${rel(ref)}%` }} title={`参考线 ${fmtUsd(ref)} USDT`} />
+        <span className="band-ref" style={{ left: `${rel(ref)}%` }} title={`参考高点 ${fmtUsd(ref)} USDT`} />
         <span className="band-mark" style={{ left: `${pos}%` }} title="当前市值（USDT）" />
       </div>
       <div className="band-labels mono sm">
-        <span>下沿 {fmtUsd(floor, 6)}</span>
-        <span>参考线 {fmtUsd(ref, 6)}</span>
-        <span>上沿 {fmtUsd(ceiling, 6)}</span>
+        <span>回撤买入线 {fmtUsd(floor, 6)}</span>
+        <span>参考高点 {fmtUsd(ref, 6)}</span>
+        <span>止盈线 {fmtUsd(ceiling, 6)}</span>
       </div>
       <p className="muted sm">
-        {marketCap < floor
-          ? "市值已跌破下沿 → 托底池买入。"
-          : marketCap > ceiling
-            ? "市值已涨过上沿 → 托底池卖出库存的 1/3。"
-            : "市值在 ±15% 区间内 → 托底池不动作。"}
+        {marketCap <= floor
+          ? "市值从参考高点回撤 ≥15% → 托底池买入。"
+          : marketCap >= ceiling
+            ? "市值达到持仓均价 +15% → 托底池卖出库存的 1/3 止盈。"
+            : "未触发大额卖出买入或持仓止盈 → 托底池不动作。"}
       </p>
     </div>
   );
@@ -571,7 +591,7 @@ const VAULT_ERR_CN = {
   SupportTooSoon: "托底本轮冷却中（每 5 分钟一次）",
   OneTradePerBlock: "同一区块只能成交一次，请下一区块再试",
   TradeCapExceeded: "超出单笔交易上限",
-  OutsideBand: "当前市值在 ±15% 区间内，托底本轮无需出手",
+  OutsideBand: "当前未触发“高点回撤买入”或“持仓均价止盈”，托底本轮无需出手",
   NothingInInventory: "托底库存为 0，暂无可卖",
   HaltedByGuardian: "金库已被 Guardian 暂停",
   ZeroQuote: "报价为 0（盘口异常或未上线）",
@@ -599,7 +619,7 @@ function VaultExec({ row }) {
     : [
         { key: "burn", fn: "burn", name: "本币回购", sub: "自销毁", tone: "own", bps: gc ? gc.ownBurnBps : 4000, jar: p ? p.ownNow : null, ready: !!(rdy && rdy.canBurn), at: rdy ? rdy.nextBurnAt : 0 },
         { key: "leaderBurn", fn: "leaderBurn", name: "榜首回购", sub: "市值第一销毁", tone: "lead", bps: gc ? gc.leaderBps : 2000, jar: p ? p.leaderNow : null, ready: !!(rdy && rdy.canLeaderBurn), at: 0 },
-        { key: "support", fn: "support", name: "托底回购", sub: "±15% 区间", tone: "sup", bps: gc ? gc.supportBps : 3000, jar: p ? p.supportNow : null, ready: !!(rdy && rdy.canSupport), at: rdy ? rdy.nextSupportAt : 0 },
+        { key: "support", fn: "support", name: "托底回购", sub: "回撤15%买 · 盈利15%卖", tone: "sup", bps: gc ? gc.supportBps : 3000, jar: p ? p.supportNow : null, ready: !!(rdy && rdy.canSupport), at: rdy ? rdy.nextSupportAt : 0 },
       ];
   const usable = legs.reduce((s, l) => s + (l.jar || 0n), 0n);
   const bpsSum = legs.reduce((s, l) => s + (l.bps || 0), 0);
@@ -888,7 +908,7 @@ function VaultPanel({ row, onTrade }) {
         <Tank title={`榜首池（${gb}%）`} value={p ? p.leaderNow : 0n} cap={50_000_000_000_000_000n} tone="t-lead" note={(row.isSelfLeader && row.leaderTarget !== "0x0000000000000000000000000000000000000000" ? "它自己就是榜首：走本币销毁，榜首归属累积在 leaderJar。" : `每 10 分钟一轮、每 10 秒买入当前市值第一并销毁（${gb}% 金库实收税额）。`)}>
           {cfg.symbol}
         </Tank>
-        <Tank title={`托底池（${gs}%）`} value={p ? p.supportNow : 0n} cap={1_000_000_000_000_000_000n} tone="t-sup" note={`${gs}% 金库实收税额：参考线 ±15%：跌破下沿买、涨过上沿卖 1/3；池子超过 1 BNB 溢出转入销毁池。`}>
+        <Tank title={`托底池（${gs}%）`} value={p ? p.supportNow : 0n} cap={1_000_000_000_000_000_000n} tone="t-sup" note={`${gs}% 金库实收税额：参考高点只上移；市值从高点回撤 15% 视为大额卖出并买入；持仓达到买入均价 +15% 止盈卖出 1/3；池子超过 1 BNB 溢出转入销毁池。`}>
           {cfg.symbol}
         </Tank>
       </div>
@@ -943,7 +963,7 @@ function VaultPanel({ row, onTrade }) {
 const MECHS = [
   { k: "01", t: "自销毁池", big: "每秒", unit: "一拍", c: "t-burn", d: "交易税的一部分每轮注入 0.00009–0.0003 BNB，最短每 1 秒买一次本币直接打进黑洞。销毁不是记账，是真实减少流通。" },
   { k: "02", t: "榜首池", big: "10 分钟", unit: "一轮", c: "t-lead", d: "每 10 秒买入当前市值第一的代币并销毁；每个金库每 10 分钟轮到一次。如果自己就是第一，就买自己的币销毁。" },
-  { k: "03", t: "托底池", big: "±15%", unit: "参考线", c: "t-sup", d: "以参考线为中枢：跌破下沿买入托底、涨过上沿卖出库存的 1/3（单笔 ≤0.2 BNB）。池子超过 1 BNB 的部分溢出转入销毁池，间隔 5 分钟。" },
+  { k: "03", t: "托底池", big: "回撤15%", unit: "买入 / 盈利15%卖出", c: "t-sup", d: "跟踪参考高点（只上移）：市值从高点回撤 15% 视为大额卖出并买入托底，涨到持仓均价 +15% 时卖出库存的 1/3 止盈（单笔 ≤0.2 BNB）。池子超过 1 BNB 的部分溢出转入销毁池，间隔 5 分钟。" },
   { k: "04", t: "gas 补贴", big: "130–150%", unit: "按实际 gas", c: "t-rew", d: "每笔买入实测消耗多少 gas，就按 1.3–1.5 倍补贴回买单者，单笔硬顶 0.00013 BNB，由金库直接打到买入地址。" },
 ];
 

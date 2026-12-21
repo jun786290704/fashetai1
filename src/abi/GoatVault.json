@@ -1288,6 +1288,34 @@
     "type": "function"
   },
   {
+    "inputs": [],
+    "name": "supportPosition",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "coins",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "costBnb",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "avgCostMarketCap",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "takeProfitMarketCap",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
     "inputs": [
       {
         "internalType": "address",
