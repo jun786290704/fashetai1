@@ -344,7 +344,7 @@ function LaunchForm({ data, setField, onLaunch, busy, models, modelId, setModelI
   const quoteAmt = buyParsed.quoteWei;
   const balanceEnough = wallet.address && wallet.chainId === cfg.chainId ? wallet.balance >= quoteAmt : true;
   const nameErr = !name.trim() ? "请填写代币名称" : name.trim().length > 32 ? "名称最多 32 个字符" : "";
-  const symErr = !sym ? "请填写代币符号" : !/^[A-Z0-9]{1,10}$/.test(sym) ? "符号只能是大写字母/数字，最多 10 位" : "";
+  const symErr = !sym ? "请填写代币符号" : !/^[A-Z0-9\u4E00-\u9FFF]{1,10}$/.test(sym) ? "符号可用中文、大写字母/数字，最多 10 位" : "";
   const buyErr = !buyParsed.valid
     ? (buyUnit === "token" ? "首买数量格式不对（请填整数代币数量）" : "首买金额格式不对（不首买填 0）")
     : buyParsed.overMax
@@ -546,7 +546,7 @@ function LaunchForm({ data, setField, onLaunch, busy, models, modelId, setModelI
         </label>
         <label className="field">
           <span>代币符号 <i>*</i></span>
-          <input name="symbol" value={symbol} maxLength={10} onChange={(e) => setField("symbol", e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))} placeholder="GOATT" spellCheck={false} />
+          <input name="symbol" value={symbol} maxLength={10} onChange={(e) => setField("symbol", e.target.value.toUpperCase().replace(/[^A-Z0-9\u4E00-\u9FFF]/g, ""))} placeholder="GOATT 或 羊王" spellCheck={false} />
           {symErr && sym ? <em className="err-note">{symErr}</em> : null}
         </label>
       </div>
