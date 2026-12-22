@@ -33,7 +33,7 @@ export const PRESETS = {
         flexibleSplit: true,
       },
     ],
-    board: "0x98fcEFCFc9B2C4B30c4e10b15bAeAab655BD1D8A", // 羊王榜 V3 主网（每工厂分页 Top5 + 全局分批合并，实时 BNB/USDT 结算）
+    board: "0x63dDCa1A2D63120DC135b29E7241594bEBa387c3", // 羊王榜 V3 修复版主网（Portal 登记过滤 + 深度校验 + 两轮延时确认）
     explorer: "https://bscscan.com",
     explorerName: "BscScan",
     currency: "BNB",

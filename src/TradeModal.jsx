@@ -29,11 +29,21 @@ function fmtAmt(v, digits = 6) {
   return cut ? `${i}.${cut}` : i;
 }
 
+function fmtGwei(w) {
+  const n = Number(w || 0n) / 1e9;
+  return String(+n.toFixed(n >= 0.01 ? 4 : 6));
+}
+
 export default function TradeModal({ token, onClose }) {
   const { cfg, wallet, sendTx, toast, refresh, refreshBalance, provider, connect } = useApp();
   const coin = token.coin;
   const sym = token.symbol || shortAddr(coin);
   const portal = cfg.trade;
+  const sub = token.subsidy || null;
+  const subOn = !!(sub && sub.rewardBps > 0);
+  const subBps = subOn ? sub.rewardBps / 100 : 0;
+  const subGwei = fmtGwei(sub && sub.rewardGasPrice > 0n ? sub.rewardGasPrice : 100_000_000n);
+  const subCap = fmtBnb(sub && sub.cap > 0n ? sub.cap : 3_000_000_000_000_000n, 6);
 
   const [side, setSide] = useState("buy");
   const [amt, setAmt] = useState("0.1");
@@ -349,7 +359,9 @@ export default function TradeModal({ token, onClose }) {
           真实交易：经 Flap Portal 的 <code>swapExactInput</code> 成交，由钱包签名确认
           {side === "sell"
             ? "；授权不足时会先弹一笔 approve。"
-            : `；成交后金库按 gas 的 130%–150% 补贴回买单地址（单笔硬顶 0.00013 ${cfg.symbol}）。`}
+            : subOn
+              ? `；成交后金库按 gas 补贴回买单地址（当前 ${subBps}% · gas 价上限 ${subGwei} gwei · 单次硬顶 ${subCap} ${cfg.symbol}）。`
+              : "；当前金库未开启 gas 补贴。"}
         </p>
       </div>
     </div>

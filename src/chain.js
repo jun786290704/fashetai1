@@ -121,25 +121,39 @@ async function readMarket(provider, cfg, d, token, fallbackCap) {
 }
 
 // ---------------------------------------------------------------- 三池模型 GoatVault
-// 单次补贴硬顶（合约 SUB_CAP）：旧版金库没有 subsidyInfo()，用同一常量兜底
-const SUB_CAP_FALLBACK = 130_000_000_000_000n; // 0.00013 BNB
+// 补贴参数下限与单次硬顶（与合约 SUB_CAP / MIN_REWARD_BPS / MIN_REWARD_GAS_PRICE 对齐）
+const SUB_CAP_FALLBACK = 3_000_000_000_000_000n; // 0.003 BNB
+const MIN_REWARD_BPS = 13_000; // 130%
+const MAX_REWARD_BPS = 15_000; // 150%
+const REWARD_GAS_PRICE_CAP = 100_000_000n; // 0.1 gwei
+
+function clampRewardBps(bps) {
+  if (!bps) return 0;
+  return Math.max(MIN_REWARD_BPS, Math.min(MAX_REWARD_BPS, bps));
+}
 
 function buildSubsidy(subR, reward) {
   if (subR) {
+    const rawBps = Number(pick(subR, "rewardBps", 1));
+    const rawPrice = BigInt(pick(subR, "rewardGasPrice", 2));
+    const rawCap = BigInt(pick(subR, "cap", 0));
+    const on = rawBps > 0;
     return {
-      cap: BigInt(pick(subR, "cap", 0)),
-      rewardBps: Number(pick(subR, "rewardBps", 1)),
-      rewardGasPrice: BigInt(pick(subR, "rewardGasPrice", 2)),
+      cap: rawCap > 0n ? rawCap : SUB_CAP_FALLBACK,
+      rewardBps: clampRewardBps(rawBps),
+      rewardGasPrice: on ? REWARD_GAS_PRICE_CAP : rawPrice,
       rewardDailyCap: BigInt(pick(subR, "rewardDailyCap", 3)),
       rewardedToday: BigInt(pick(subR, "rewardedToday", 4)),
       live: true,
     };
   }
   if (!reward) return null;
+  const rawBps = reward.rewardBps || 0;
+  const on = rawBps > 0;
   return {
     cap: SUB_CAP_FALLBACK,
-    rewardBps: reward.rewardBps || 0,
-    rewardGasPrice: reward.rewardGasPrice || 0n,
+    rewardBps: clampRewardBps(rawBps),
+    rewardGasPrice: on ? REWARD_GAS_PRICE_CAP : (reward.rewardGasPrice || 0n),
     rewardDailyCap: reward.rewardDailyCap || 0n,
     rewardedToday: null, // 旧版实现不暴露今日已补，显示 —
     live: false,

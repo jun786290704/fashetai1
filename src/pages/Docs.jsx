@@ -210,7 +210,10 @@ export default function DocsPage() {
               单笔原子执行，卖腿失败整笔回滚，不锁 LP、不加池子。
             </Leg>
             <Leg tone="t-lead" k="LEADER" title="羊王回购 / 榜首回购" share="20%">
-              机器人从榜单读取当前市值第一的代币（当前羊王），用回购罐里的 {sym} 买入它并销毁；如果当前羊王就是这枚代币自己，则买自己并销毁（自回购）。
+              机器人从榜单读取当前市值第一的代币（当前羊王）；榜首池累计达到 <code className="mono">burnMin</code>（当前 0.006 BNB）后，把池子里的 BNB <b>整池一次性买入并销毁</b>，跳过 <code className="mono">maxTrade</code> 与深度限制；如果当前羊王就是这枚代币自己，同样直接整池买自己。池子不足 0.006 BNB 时不会触发。
+            </Leg>
+            <Leg tone="t-rew" k="KEEPER" title="Keeper Gas 补贴" share="130%–150% · 硬顶 0.003 BNB">
+              本币销毁、榜首买入、托底买入会在 swap 前先按 gas 预估计提并预付补贴；补贴率按 <b>130%–150%</b>、gas 价上限 <b>0.1 gwei</b>、单次硬顶 <b>0.003 BNB</b>、日上限 <b>5 BNB</b>。补贴只从本轮出金的池子扣，池子不够按余额封顶；直接发放失败会记入 <code className="mono">subsidyOwed</code>，执行者随时调用 <code className="mono">claimSubsidy()</code> 领取。当前有效参数以 <code className="mono">subsidyInfo()</code> 为准。
             </Leg>
             <Leg tone="t-sup" k="SUPPORT" title="托底（托底与销毁机制）" share="70% − 本币销毁（默认 30%）">
               比例由开发者发射时自选（与本币销毁合计 70%，平台 10% 与回购羊王 20% 固定）。合约跟踪参考高点（只上移不跟跌）：市值只要跌破参考高点（相当于有人卖出），托底池就用储备买入回购，并可在连续区块继续买入直到回到参考高点（单笔上限 5 BNB，新开一轮间隔 5 分钟）；买入后记录持仓均价，回到参考高点且市值达到持仓均价 +15% 后开始止盈，只要价格维持在止盈线上方就连续卖出（每笔上限 5 BNB），直到托底池的币全部卖出；跌破止盈线则暂停，等回升再继续。托底池超过 50 BNB 的部分溢出转入销毁池。

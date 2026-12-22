@@ -545,7 +545,7 @@ function LaunchForm({ data, setField, onLaunch, busy, models, modelId, setModelI
           {name && nameErr ? <em className="err-note">{nameErr}</em> : null}
         </label>
         <label className="field">
-          <span>代币符号 <i>*</i></span>
+          <span>代币符号 <i>*</i> <em className="opt">支持中文 / 大写字母 / 数字，最多 10 位</em></span>
           <input name="symbol" value={symbol} maxLength={10} onChange={(e) => setField("symbol", e.target.value.toUpperCase().replace(/[^A-Z0-9\u4E00-\u9FFF]/g, ""))} placeholder="GOATT 或 羊王" spellCheck={false} />
           {symErr && sym ? <em className="err-note">{symErr}</em> : null}
         </label>

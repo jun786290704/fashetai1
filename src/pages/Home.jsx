@@ -3,10 +3,10 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { BrowserProvider, Contract, parseUnits } from "ethers";
 import { DEAD } from "../config.js";
 import { useApp, getEth } from "../store.jsx";
-import { Header, Footer } from "../layout.jsx";
+import { Header, Footer, QQ_GROUP_URL, TELEGRAM_GROUP_URL, DEBOX_GROUP_URL } from "../layout.jsx";
 import { SecHead, Avatar, Crown, Addr, CopyBtn } from "../ui.jsx";
 import { fmtBnb, fmtToken, fmtPrice, fmtUsd, fmtInt, mmss, ago, shortAddr, sameAddr, errText } from "../format.js";
-import { DIVIDEND_VAULT_ABI, ERC20_ABI, erc20Iface, dividendVaultIface, vaultIface } from "../chain.js";
+import { DIVIDEND_VAULT_ABI, VAULT_ABI, ERC20_ABI, erc20Iface, dividendVaultIface, vaultIface } from "../chain.js";
 import TradeModal from "../TradeModal.jsx";
 
 function useNow(ms = 1000) {
@@ -66,6 +66,12 @@ function Hero({ onGoBoard }) {
             <button className="btn btn-ghost btn-lg" onClick={onGoBoard}>查看金库榜</button>
             <a className="btn btn-ghost btn-lg" href="#launched">已发射代币</a>
           </div>
+          <div className="hero-community">
+            <span className="muted sm">官方社群</span>
+            <a href={TELEGRAM_GROUP_URL} target="_blank" rel="noopener noreferrer">Telegram 群 ↗</a>
+            <a href={QQ_GROUP_URL} target="_blank" rel="noopener noreferrer">QQ 群 ↗</a>
+            <a href={DEBOX_GROUP_URL} target="_blank" rel="noopener noreferrer">DeBox 社群 ↗</a>
+          </div>
           <div className="hero-stats">
             <div className="hstat">
               <b className="mono">{data.loading && !rows.length ? "…" : fmtInt(rows.length)}</b>
@@ -121,7 +127,7 @@ function Hero({ onGoBoard }) {
                 </div>
                 <div className="hc-meta">
                   <span>第 <b className="mono">{board.rounds + 1}</b> 轮</span>
-                  <span>榜首池每 10 秒买入第一并销毁</span>
+                  <span>榜首池满 0.006 BNB 后整池一次买入销毁</span>
                 </div>
               </div>
               {leaderRow ? (
@@ -588,16 +594,23 @@ function MyDividend({ row }) {
 
 // 金库方法常见 custom error 的中文说明（预演失败时展示）
 const VAULT_ERR_CN = {
-  BurnPoolTooSmall: "池子资金不足（本币销毁每轮至少 0.00009 BNB；榜首/托底单轮至少 0.006 BNB）",
+  BurnPoolTooSmall: "池子资金不足（本币销毁每轮至少 0.00009 BNB；榜首满 0.006 BNB 才会整池买入）",
   SupportPoolTooSmall: "托底池资金不足（单轮至少 0.006 BNB）",
+  PoolTooSmall: "池子资金不足（未达到本轮最低执行额，或榜首池不足 0.006 BNB）",
   BurnTooSoon: "本轮冷却中，请稍后再试",
   SupportTooSoon: "托底本轮冷却中（新开一轮间隔 5 分钟；防守/止盈进行中可连续块执行）",
+  LpTooSoon: "自动做市本轮冷却中，请稍后再试",
+  NotOnDex: "当前代币尚未迁移到 DEX，做市暂时不能执行",
   OneTradePerBlock: "同一区块只能成交一次，请下一区块再试",
   TradeCapExceeded: "超出单笔交易上限（托底单笔最多 5 BNB）",
+  DailyCapExceeded: "金库当日交易额度已用完",
   OutsideBand: "当前市值未跌破参考高点，也未到持仓止盈线，托底本轮无需出手",
   NothingInInventory: "托底库存为 0，暂无可卖",
+  SupportDisabled: "当前金库未开启托底",
+  ZeroLeader: "当前榜单没有可买入的羊王",
   HaltedByGuardian: "金库已被 Guardian 暂停",
   ZeroQuote: "报价为 0（盘口异常或未上线）",
+  NothingToClaim: "当前地址没有待领的 gas 补贴",
 };
 
 // 金库可用余额 / gas 补贴 / 执行本轮回购（本金来自金库对应池子，执行者只付 gas）
@@ -605,24 +618,49 @@ function VaultExec({ row }) {
   const { toast, cfg, provider, wallet, connect, switchTo, refresh, refreshBalance } = useApp();
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
+  const [owed, setOwed] = useState(null);
   const now = useNow();
+  const isDiv = row?.model === "dividend";
+  const sub = row?.subsidy || null;
+  const rdy = isDiv ? row?.dready : row?.ready;
+  const p = row?.pools;
+  const dp = row?.dividendPools;
+  const gc = row?.gconfig;
+  const dc = row?.dconfig;
+
+  const loadOwed = useCallback(async () => {
+    if (!wallet.address || !row || !row.vault) {
+      setOwed(null);
+      return;
+    }
+    try {
+      const c = new Contract(row.vault, isDiv ? DIVIDEND_VAULT_ABI : VAULT_ABI, provider);
+      const v = await c.subsidyOwed(wallet.address);
+      setOwed(BigInt(v ?? 0n));
+    } catch (_) {
+      setOwed(null);
+    }
+  }, [row?.vault, isDiv, wallet.address, provider]);
+
+  useEffect(() => {
+    loadOwed();
+  }, [loadOwed, row?.avail, row?.stats, row?.subsidy]);
+
   if (!row) return null;
-  const isDiv = row.model === "dividend";
-  const sub = row.subsidy || null;
-  const rdy = isDiv ? row.dready : row.ready;
-  const p = row.pools;
-  const dp = row.dividendPools;
-  const gc = row.gconfig;
-  const dc = row.dconfig;
+
+  const defaultMin = 6_000_000_000_000_000n; // 0.006 BNB
+  const burnMin = isDiv ? (dc && dc.burnMin ? dc.burnMin : defaultMin) : (gc && gc.burnMin ? gc.burnMin : defaultMin);
+  const maxTrade = isDiv ? (dc && dc.maxTrade ? dc.maxTrade : 0n) : (gc && gc.maxTrade ? gc.maxTrade : 0n);
+  const supportMax = gc && gc.supportMaxTrade ? gc.supportMaxTrade : 5_000_000_000_000_000_000n;
   const legs = isDiv
     ? [
-        { key: "marketMake", fn: "marketMake", name: "自动做市", sub: "来回买卖", tone: "own", bps: dc ? dc.lpBps : 2000, jar: dp ? dp.lpNow : null, ready: !!(rdy && rdy.canLp), at: rdy ? rdy.nextLpAt : 0 },
-        { key: "leaderBurn", fn: "leaderBurn", name: "羊王回购", sub: "市值第一销毁", tone: "lead", bps: dc ? dc.leaderBps : 2000, jar: dp ? dp.leaderNow : null, ready: !!(rdy && rdy.canLeaderBurn), at: rdy ? rdy.nextLeaderBurnAt : 0 },
+        { key: "marketMake", fn: "marketMake", name: "自动做市", sub: "来回买卖 · 单轮上限", tone: "own", bps: dc ? dc.lpBps : 2000, jar: dp ? dp.lpNow : null, ready: !!(rdy && rdy.canLp), at: rdy ? rdy.nextLpAt : 0, min: burnMin },
+        { key: "leaderBurn", fn: "leaderBurn", name: "羊王回购", sub: "整池一次买入销毁", tone: "lead", bps: dc ? dc.leaderBps : 2000, jar: dp ? dp.leaderNow : null, ready: !!(rdy && rdy.canLeaderBurn), at: rdy ? rdy.nextLeaderBurnAt : 0, min: burnMin },
       ]
     : [
-        { key: "burn", fn: "burn", name: "本币回购", sub: "自销毁", tone: "own", bps: gc ? gc.ownBurnBps : 4000, jar: p ? p.ownNow : null, ready: !!(rdy && rdy.canBurn), at: rdy ? rdy.nextBurnAt : 0 },
-        { key: "leaderBurn", fn: "leaderBurn", name: "榜首回购", sub: "市值第一销毁", tone: "lead", bps: gc ? gc.leaderBps : 2000, jar: p ? p.leaderNow : null, ready: !!(rdy && rdy.canLeaderBurn), at: 0 },
-        { key: "support", fn: "support", name: "托底回购", sub: "跌破高点买 · 涨15%持续卖到空仓", tone: "sup", bps: gc ? gc.supportBps : 3000, jar: p ? p.supportNow : null, ready: !!(rdy && rdy.canSupport), at: rdy ? rdy.nextSupportAt : 0 },
+        { key: "burn", fn: "burn", name: "本币回购", sub: "自销毁", tone: "own", bps: gc ? gc.ownBurnBps : 4000, jar: p ? p.ownNow : null, ready: !!(rdy && rdy.canBurn), at: rdy ? rdy.nextBurnAt : 0, min: 0n },
+        { key: "leaderBurn", fn: "leaderBurn", name: "榜首回购", sub: "整池一次买入销毁", tone: "lead", bps: gc ? gc.leaderBps : 2000, jar: p ? p.leaderNow : null, ready: !!(rdy && rdy.canLeaderBurn), at: 0, min: burnMin },
+        { key: "support", fn: "support", name: "托底回购", sub: "跌破高点买 · 涨15%持续卖到空仓", tone: "sup", bps: gc ? gc.supportBps : 3000, jar: p ? p.supportNow : null, ready: !!(rdy && rdy.canSupport), at: rdy ? rdy.nextSupportAt : 0, min: burnMin },
       ];
   const usable = legs.reduce((s, l) => s + (l.jar || 0n), 0n);
   const bpsSum = legs.reduce((s, l) => s + (l.bps || 0), 0);
@@ -633,51 +671,83 @@ function VaultExec({ row }) {
   // 现役羊王工厂金库每轮自销毁步长 0.00009–0.0003 BNB；早期 legacy 金库实现仍是旧的 0.00003–0.00006 BNB
   const gLegacy = !isDiv && !!(row.config && row.config.legacy);
   const rangeText = isDiv
-    ? `单笔 ${fmtBnb(dc && dc.burnMin ? dc.burnMin : 0n, 6)}–${fmtBnb(dc && dc.maxTrade ? dc.maxTrade : 0n, 6)} BNB / 轮`
-    : `${gLegacy ? "自销毁 0.00003–0.00006" : "自销毁 0.00009–0.0003"} BNB/轮（最短 1 秒）· 榜首/托底 ${fmtBnb(gc && gc.burnMin ? gc.burnMin : 0n, 6)}–${fmtBnb(gc && gc.maxTrade ? gc.maxTrade : 0n, 6)} BNB`;
+    ? `做市满 ${fmtBnb(burnMin, 6)} BNB 执行（单轮上限 ${fmtBnb(maxTrade, 4)} BNB）· 羊王满 ${fmtBnb(burnMin, 6)} BNB 整池一次买入`
+    : `${gLegacy ? "自销毁 0.00003–0.00006" : "自销毁 0.00009–0.0003"} BNB/轮（最短 1 秒）· 榜首满 ${fmtBnb(burnMin, 6)} BNB 整池一次买入 · 托底 ${fmtBnb(burnMin, 6)}–${fmtBnb(supportMax, 4)} BNB`;
   const gwei = (w) => {
     const n = Number(w || 0n) / 1e9;
     return String(+n.toFixed(n >= 0.01 ? 4 : 6));
   };
-  const pct = sub ? sub.rewardBps / 100 : 130;
+  const subOn = !!(sub && sub.rewardBps > 0);
+  const pct = subOn ? sub.rewardBps / 100 : 130;
+  const subGasText = sub ? gwei(sub.rewardGasPrice) : "0.1";
+  const subCapText = sub ? fmtBnb(sub.cap, 6) : "0.003";
+
+  const prepareWallet = async () => {
+    const eth = getEth();
+    if (!eth) throw new Error("未检测到浏览器钱包：请先安装 MetaMask 或 OKX 钱包，然后刷新本页");
+    if (!wallet.address) {
+      const c = await connect();
+      if (!c.ok) throw new Error(c.error || "请先连接钱包");
+    }
+    let accs = await eth.request({ method: "eth_accounts" });
+    if (!accs || !accs.length) accs = await eth.request({ method: "eth_requestAccounts" });
+    if (!accs || !accs.length) throw new Error("钱包没有返回账户，请先在钱包里解锁");
+    const cid = Number(await eth.request({ method: "eth_chainId" }));
+    if (cid !== cfg.chainId) {
+      const s = await switchTo();
+      if (!s.ok) throw new Error(s.error || `请先把钱包切换到「${cfg.name}」`);
+    }
+    return { eth, accs };
+  };
+
+  const sendVaultCall = async (key, data, pendingMsg, okMsg) => {
+    const { eth, accs } = await prepareWallet();
+    // 提交前模拟（eth_call）：会回滚就直接提示原因，不让钱包白签名
+    try {
+      await provider.call({ from: accs[0], to: row.vault, data });
+    } catch (e) {
+      const raw = e?.data || e?.info?.error?.data || e?.error?.data;
+      const parsed = raw && (isDiv ? dividendVaultIface : vaultIface).parseError(raw);
+      throw new Error(`预演未通过：${(parsed && VAULT_ERR_CN[parsed.name]) || errText(e)}`);
+    }
+    setBusy(key);
+    toast("info", pendingMsg);
+    const bp = new BrowserProvider(eth);
+    const signer = await bp.getSigner(accs[0]);
+    const tx = await signer.sendTransaction({ to: row.vault, data });
+    const rc = await tx.wait();
+    if (!rc || Number(rc.status) !== 1) throw new Error("交易已上链但执行失败");
+    toast("ok", okMsg);
+    refresh();
+    refreshBalance();
+    await loadOwed();
+  };
 
   const runLeg = async (leg) => {
     if (busy) return;
     setErr("");
     try {
-      const eth = getEth();
-      if (!eth) throw new Error("未检测到浏览器钱包：请先安装 MetaMask 或 OKX 钱包，然后刷新本页");
-      if (!wallet.address) {
-        const c = await connect();
-        if (!c.ok) throw new Error(c.error || "请先连接钱包");
-      }
-      let accs = await eth.request({ method: "eth_accounts" });
-      if (!accs || !accs.length) accs = await eth.request({ method: "eth_requestAccounts" });
-      if (!accs || !accs.length) throw new Error("钱包没有返回账户，请先在钱包里解锁");
-      const cid = Number(await eth.request({ method: "eth_chainId" }));
-      if (cid !== cfg.chainId) {
-        const s = await switchTo();
-        if (!s.ok) throw new Error(s.error || `请先把钱包切换到「${cfg.name}」`);
-      }
       const data = (isDiv ? dividendVaultIface : vaultIface).encodeFunctionData(leg.fn, []);
-      // 提交前模拟（eth_call）：会回滚就直接提示原因，不让钱包白签名
-      try {
-        await provider.call({ from: accs[0], to: row.vault, data });
-      } catch (e) {
-        const raw = e?.data || e?.info?.error?.data || e?.error?.data;
-        const parsed = raw && (isDiv ? dividendVaultIface : vaultIface).parseError(raw);
-        throw new Error(`预演未通过：${(parsed && VAULT_ERR_CN[parsed.name]) || errText(e)}`);
-      }
-      setBusy(leg.key);
-      toast("info", `请在钱包里确认「执行本轮${leg.name}」交易（本金来自金库，你只付 gas）`);
-      const bp = new BrowserProvider(eth);
-      const signer = await bp.getSigner(accs[0]);
-      const tx = await signer.sendTransaction({ to: row.vault, data });
-      const rc = await tx.wait();
-      if (!rc || Number(rc.status) !== 1) throw new Error("交易已上链但执行失败");
-      toast("ok", `${leg.name}本轮已执行，gas 补贴已按规则结算给执行者`);
-      refresh();
-      refreshBalance();
+      await sendVaultCall(
+        leg.key,
+        data,
+        `请在钱包里确认「执行本轮${leg.name}」交易（本金来自金库，你只付 gas）`,
+        `${leg.name}本轮已确认；gas 补贴已发放或记账，可在本面板查看待领补贴`
+      );
+    } catch (e) {
+      const rej = e && (e.code === "ACTION_REJECTED" || e.code === 4001 || e?.info?.error?.code === 4001);
+      setErr(rej ? "你已在钱包里取消了这笔交易" : errText(e));
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const claimOwed = async () => {
+    if (busy) return;
+    setErr("");
+    try {
+      const data = (isDiv ? dividendVaultIface : vaultIface).encodeFunctionData("claimSubsidy", []);
+      await sendVaultCall("claim", data, "请在钱包里确认「领取 gas 补贴」交易", "gas 补贴已领取到钱包");
     } catch (e) {
       const rej = e && (e.code === "ACTION_REJECTED" || e.code === 4001 || e?.info?.error?.code === 4001);
       setErr(rej ? "你已在钱包里取消了这笔交易" : errText(e));
@@ -720,24 +790,36 @@ function VaultExec({ row }) {
       <div className="vp-exec-meta">
         <span className="vp-exec-chip">金库可用余额 <b className="mono">{row.avail !== null && row.avail !== undefined ? fmtBnb(row.avail, 8) : "—"} {cfg.symbol}</b></span>
         <span className="vp-exec-chip">最高补贴预留（单次硬顶） <b className="mono">{sub ? fmtBnb(sub.cap, 8) : "—"} {cfg.symbol}</b></span>
-        <span className="vp-exec-chip">⚡ 当前链上补贴 <b className="mono">{sub ? `${gwei(sub.rewardGasPrice)} gwei × ${pct}%` : "—"}</b></span>
+        <span className="vp-exec-chip">⚡ 当前链上补贴 <b className="mono">{sub ? (subOn ? `${subGasText} gwei × ${pct}%` : "未开启") : "—"}</b></span>
         <span className="vp-exec-chip">今日已补贴 <b className="mono">{sub ? `${sub.rewardedToday !== null ? fmtBnb(sub.rewardedToday, 8) : "—"} / ${fmtBnb(sub.rewardDailyCap, 4)}` : "—"}</b> {cfg.symbol}</span>
+        <span className={`vp-exec-chip${owed && owed > 0n ? " hl" : ""}`}>我的待领补贴 <b className="mono">{wallet.address ? (owed !== null ? `${fmtBnb(owed, 8)} ${cfg.symbol}` : "—") : "连接钱包查看"}</b></span>
         {sub && !sub.live ? <span className="muted sm">旧版金库未暴露今日已补视图，按默认参数显示</span> : null}
       </div>
       <div className="vp-exec-actions">
         {legs.map((l) => {
-          const wait = !l.ready && l.at && l.at > now ? `${mmss(l.at - now)} 后可动` : "未就绪（待注资 / 冷却中）";
+          const funded = l.min > 0n && (l.jar || 0n) < l.min;
+          const wait = !l.ready && l.at && l.at > now ? `${mmss(l.at - now)} 后可动` : funded ? `满 ${fmtBnb(l.min, 6)} 后可执行` : "暂未就绪（待注资 / 冷却中）";
+          const btnLabel = busy === l.key ? "钱包确认中…" : l.ready ? `⚡ 执行本轮${l.name}` : wait;
+          const extra = l.key === "leaderBurn" && l.min > 0n ? ` · 满 ${fmtBnb(l.min, 6)} 整池` : l.key === "marketMake" && l.min > 0n ? ` · 满 ${fmtBnb(l.min, 6)}` : "";
           return (
-            <button key={l.key} type="button" className={`btn btn-gold btn-sm vp-exec-btn${l.ready ? "" : " is-wait"}`} disabled={!!busy} title={l.ready ? "" : wait} onClick={() => runLeg(l)}>
-              <span>{busy === l.key ? "钱包确认中…" : `⚡ 执行本轮${l.name}`}</span>
-              <i className="mono">池 {l.jar !== null ? fmtBnb(l.jar, 6) : "—"} {cfg.symbol}</i>
+            <button key={l.key} type="button" className={`btn btn-gold btn-sm vp-exec-btn${l.ready ? "" : " is-wait"}`} disabled={!!busy || !l.ready} title={l.ready ? "" : wait} onClick={() => runLeg(l)}>
+              <span>{btnLabel}</span>
+              <i className="mono">池 {l.jar !== null ? fmtBnb(l.jar, 6) : "—"} {cfg.symbol}{extra}</i>
             </button>
           );
         })}
+        {wallet.address && owed !== null && owed > 0n ? (
+          <button type="button" className="btn btn-ghost btn-sm vp-exec-btn" disabled={!!busy} onClick={claimOwed}>
+            <span>{busy === "claim" ? "领取中…" : "领取 gas 补贴"}</span>
+            <i className="mono">待领 {fmtBnb(owed, 8)} {cfg.symbol}</i>
+          </button>
+        ) : null}
       </div>
       <p className="muted sm">
         本金来自金库对应池子（{isDiv ? "自动做市池 / 羊王回购池" : "自销毁池 / 榜首池 / 托底池"}）· 执行者支付 Gas · 提交前先预演交易。
-        gas 补贴 = 实际消耗 gas × min({sub ? gwei(sub.rewardGasPrice) : "0.05"} gwei, tx.gasprice) × {pct}%，单次硬顶 {sub ? fmtBnb(sub.cap, 8) : "0.00013"} {cfg.symbol}，只从本轮出金的池子扣，池子不够按余额封顶；直接发放失败会记账，执行者可用 claimSubsidy() 领取。
+        {subOn
+          ? ` gas 补贴 = 实际消耗 gas × min(${subGasText} gwei, tx.gasprice) × ${pct}%，单次硬顶 ${subCapText} ${cfg.symbol}，在 swap 前从本轮出金的池子预付；池子不够按余额封顶，直接发放失败会记账，执行者可用 claimSubsidy() 领取。`
+          : " 当前金库 gas 补贴未开启。"}
       </p>
       {err ? <div className="modal-err"><b>未完成：</b>{err}</div> : null}
     </div>
@@ -794,7 +876,7 @@ function DividendVaultPanel({ row, onTrade }) {
         <Tank title={`自动做市池（${dl}%）`} value={p ? p.lpNow : 0n} cap={50_000_000_000_000_000n} tone="t-lead" note={`${dl}% 金库实收税额：机器人每 5 分钟用做市池预算从 Flap Portal 买入本币，紧接着把买到的本币全部卖回 BNB，卖回的钱 + 零钱回到做市池滚下一轮——来回买卖，不加池、不锁 LP、不烧币；曲线 / DEX 阶段都能跑，两腿都有滑点保护。`}>
           {cfg.symbol}
         </Tank>
-        <Tank title={`羊王回购池（${dg}%）`} value={p ? p.leaderNow : 0n} cap={50_000_000_000_000_000n} tone="t-burn" note={`${dg}% 金库实收税额：每 10 秒买入当前羊王（市值第一）并打进黑洞。`}>
+        <Tank title={`羊王回购池（${dg}%）`} value={p ? p.leaderNow : 0n} cap={50_000_000_000_000_000n} tone="t-burn" note={`${dg}% 金库实收税额：池子达到 burnMin（当前 0.006 BNB）后整池一次性买入当前羊王（市值第一）并打进黑洞；自身登顶也直接整池买自己，不再按单笔上限拆单。`}>
           {cfg.symbol}
         </Tank>
       </div>
@@ -908,7 +990,7 @@ function VaultPanel({ row, onTrade }) {
         <Tank title={`自销毁池（${ga}%）`} value={p ? p.ownNow : 0n} cap={10_000_000_000_000_000n} tone="t-burn" note={`${ga}% 金库实收税额：每轮 ${gStep} BNB、最短间隔 1 秒（每秒一笔），买回本币打进黑洞（含黑洞持仓）${gNew ? "。平台维护 10% 固定划出、不占这 70% 额度（本币销毁/托底由开发者发射时自选，默认 40/30）" : gDeepOld ? "。平台维护 5% 从本币销毁腿里出（50%→45%）" : ""}。`}>
           {cfg.symbol}
         </Tank>
-        <Tank title={`榜首池（${gb}%）`} value={p ? p.leaderNow : 0n} cap={50_000_000_000_000_000n} tone="t-lead" note={(row.isSelfLeader && row.leaderTarget !== "0x0000000000000000000000000000000000000000" ? "它自己就是榜首：走本币销毁，榜首归属累积在 leaderJar。" : `每 10 分钟一轮、每 10 秒买入当前市值第一并销毁（${gb}% 金库实收税额）。`)}>
+        <Tank title={`榜首池（${gb}%）`} value={p ? p.leaderNow : 0n} cap={50_000_000_000_000_000n} tone="t-lead" note={`${gb}% 金库实收税额：池子达到 burnMin（当前 0.006 BNB）后整池一次性买入当前市值第一并销毁，跳过 maxTrade 与深度限制；自身登顶时同样直接整池买本币。`}>
           {cfg.symbol}
         </Tank>
         <Tank title={`托底池（${gs}%）`} value={p ? p.supportNow : 0n} cap={50_000_000_000_000_000_000n} tone="t-sup" note={`${gs}% 金库实收税额：参考高点只上移；市值跌破参考高点（有人卖出）即触发托底买入回购，连续买入直到回到参考高点（单笔上限 5 BNB）；回到高点后达到持仓均价 +15% 开始止盈，只要价格持续在止盈线上方就连续卖出，直到库存全部卖完；池子超过 50 BNB 溢出转入销毁池。`}>
@@ -965,9 +1047,9 @@ function VaultPanel({ row, onTrade }) {
 
 const MECHS = [
   { k: "01", t: "自销毁池", big: "每秒", unit: "一拍", c: "t-burn", d: "交易税的一部分每轮注入 0.00009–0.0003 BNB，最短每 1 秒买一次本币直接打进黑洞。销毁不是记账，是真实减少流通。" },
-  { k: "02", t: "榜首池", big: "10 分钟", unit: "一轮", c: "t-lead", d: "每 10 秒买入当前市值第一的代币并销毁；每个金库每 10 分钟轮到一次。如果自己就是第一，就买自己的币销毁。" },
+  { k: "02", t: "榜首池", big: "整池一次", unit: "满 0.006 BNB 触发", c: "t-lead", d: "池子累计达到 burnMin（当前 0.006 BNB）后，一次性把榜首池全部 BNB 用来买入当前市值第一并销毁，跳过 maxTrade 与深度限制，不再一点一点买。自己就是第一时同样整池买自己。" },
   { k: "03", t: "托底池", big: "跌破高点", unit: "买入 / 涨15%持续卖到空仓", c: "t-sup", d: "跟踪参考高点（只上移）：市值只要跌破参考高点（有人卖出）就触发托底买入，连续买入直到回到参考高点（单笔上限 5 BNB）；回到高点且达到持仓均价 +15% 开始止盈，若价格持续在止盈线上方就每块连续卖出，直到托底池的币全部卖完。池子超过 50 BNB 的部分溢出转入销毁池。" },
-  { k: "04", t: "gas 补贴", big: "130–150%", unit: "按实际 gas", c: "t-rew", d: "每笔买入实测消耗多少 gas，就按 1.3–1.5 倍补贴回买单者，单笔硬顶 0.00013 BNB，由金库直接打到买入地址。" },
+  { k: "04", t: "gas 补贴", big: "130–150%", unit: "0.1 gwei 上限 · 硬顶 0.003 BNB", c: "t-rew", d: "本币 / 榜首 / 托底买腿在 swap 前先按 gas 预估计提并预付补贴：按 gas 的 130%–150%，gas 价上限 0.1 gwei，单次硬顶 0.003 BNB，日上限 5 BNB；池子不够按余额封顶。直接发放失败会记账，执行者可用 claimSubsidy() 领取。" },
 ];
 
 function Mech() {

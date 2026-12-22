@@ -56,6 +56,10 @@ function WalletButton() {
   );
 }
 
+export const QQ_GROUP_URL = "https://qun.qq.com/universal-share/share?ac=1&authKey=LdaXVOQtdUXM3uLjRSDQiOYGUZrRgU8CpMxm8p%2Bin8DJKPmOd0Pu7WxrY%2FlXOKN5&busi_data=eyJncm91cENvZGUiOiIxMTM1Nzk1MjQ4IiwidG9rZW4iOiJuMWQ4cU8yMC93WXcwM2YzNHUwUlVSWTVhdUx5UGNQakNRdHdhR3hxKzJzTEsyeWJlZnV3MjhIRXFrRVYrMTBJIiwidWluIjoiNzg2MjkwNzA0In0%3D&data=njPxCz6E1dcJu7s98X4KxPfn2C6S-z-5wiRxWQ2Lg1vywnZENcnIvzVDl4Bqp26iJYC4OTBfO3plmQ6JzWld_A&svctype=4&tempid=h5_group_info";
+export const TELEGRAM_GROUP_URL = "https://t.me/yangwangflap";
+export const DEBOX_GROUP_URL = "https://m.debox.pro/group?id=9kc6vbao&code=fnmvdzca";
+
 const MENU = [
   { id: "home", label: "首页", desc: "平台首页 · 当前羊王", hash: "#top" },
   { id: "board", label: "金库榜", desc: "按市值排序的全部金库", hash: "#board" },
@@ -170,6 +174,9 @@ export function Header({ page }) {
                   ))}
                   <div className="menu-pop-foot">
                     <a href="#launched" onClick={(e) => { setMenuOpen(false); }}>已发射代币页</a>
+                    <a href={TELEGRAM_GROUP_URL} target="_blank" rel="noopener noreferrer" onClick={() => setMenuOpen(false)}>Telegram 群 ↗</a>
+                    <a href={DEBOX_GROUP_URL} target="_blank" rel="noopener noreferrer" onClick={() => setMenuOpen(false)}>DeBox 群 ↗</a>
+                    <a href={QQ_GROUP_URL} target="_blank" rel="noopener noreferrer" onClick={() => setMenuOpen(false)}>QQ 群 ↗</a>
                   </div>
                 </div>
               ) : null}
@@ -204,7 +211,16 @@ export function Footer() {
             <div>{cfgValid.factory ? <Addr value={cfg.factory} label="工厂" toast={toast} /> : <span className="muted sm">工厂未配置</span>}</div>
             <div>{cfgValid.board ? <Addr value={cfg.board} label="榜单" toast={toast} /> : <span className="muted sm">榜单未配置</span>}</div>
           </div>
+          <div>
+            <h5>社群</h5>
+            <p>羊王发射平台 QQ 群 · 群号 1135795248</p>
+            <a className="btn btn-gold btn-sm footer-qq" href={QQ_GROUP_URL} target="_blank" rel="noopener noreferrer">加入 QQ 社群 ↗</a>
+            <p className="footer-tg">Telegram 群 · @yangwangflap</p>
+            <a className="btn btn-ghost btn-sm footer-qq" href={TELEGRAM_GROUP_URL} target="_blank" rel="noopener noreferrer">加入 Telegram 群 ↗</a>
+            <p className="footer-tg">DeBox 社群 · 9kc6vbao</p>
+            <a className="btn btn-ghost btn-sm footer-qq" href={DEBOX_GROUP_URL} target="_blank" rel="noopener noreferrer">加入 DeBox 社群 ↗</a>
           </div>
+        </div>
       </div>
       <div className="footer-bar">
         <span>GOATKING © {new Date().getFullYear()} · 链上数据实时读取，非投资建议</span>

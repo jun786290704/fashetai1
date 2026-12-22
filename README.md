@@ -20,7 +20,7 @@
 | Portal / VaultPortal / 税币实现 | Flap 官方主网合约 |
 | 托底与销毁金库工厂 | `0x8329f5cc74bC16969B79ce82a1bB9c2adca3b7ba` |
 | 销毁分红金库工厂 | `0x7B5cec5aa6620E93BE34e110EF601B220a201d9c` |
-| 榜单合约（GoatLeaderBoardV3） | `0x98fcEFCFc9B2C4B30c4e10b15bAeAab655BD1D8A` |
+| 榜单合约（GoatLeaderBoardV3 修复版） | `0x63dDCa1A2D63120DC135b29E7241594bEBa387c3` |
 | 执行器（GoatBatchExecutor） | `0x23dd1edc7ff1fc236db94a6314d61df71c824772` |
 
 > BSC 测试网（chainId 97）入口已移除；旧缓存选过测试网的用户会自动回到主网。
