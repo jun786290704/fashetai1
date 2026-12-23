@@ -4,7 +4,7 @@
 
 ## 功能
 
-- **总览 / 金库榜**：读取链上榜单合约（GoatLeaderBoardV3）与三家金库工厂，展示金库、市值（USDT 结算）、榜首羊王与托底/回购状态。
+- **总览 / 金库榜**：读取链上榜单合约（GoatLeaderBuyback 内置榜单）与两家金库工厂，展示金库、市值（USDT 结算）、榜首羊王与托底/回购状态。
 - **发射代币**：调用 Flap `Portal.newTokenV6WithVault` 发射税币并派生羊王金库：
   - 两种金库模型：「销毁分红」（销毁分红 BNB / 自动做市 70% 可调）与「托底与销毁机制」（本币销毁 / 托底 70% 可调）；平台维护费固定 10%、回购羊王固定 20%，链上写死。
   - 代币图片：本地裁成 512×512 PNG，上传 IPFS 生成 Flap 元数据 JSON，CID 写入代币 `meta` 字段。
@@ -20,7 +20,7 @@
 | Portal / VaultPortal / 税币实现 | Flap 官方主网合约 |
 | 托底与销毁金库工厂 | `0x8329f5cc74bC16969B79ce82a1bB9c2adca3b7ba` |
 | 销毁分红金库工厂 | `0x7B5cec5aa6620E93BE34e110EF601B220a201d9c` |
-| 榜单合约（GoatLeaderBoardV3 修复版） | `0x63dDCa1A2D63120DC135b29E7241594bEBa387c3` |
+| 榜单合约（GoatLeaderBuyback 内置榜单） | `0x8D8a0B836C3EC6c4F1BCe1a555DCB4768Bf1F506` |
 | 执行器（GoatBatchExecutor） | `0x23dd1edc7ff1fc236db94a6314d61df71c824772` |
 
 > BSC 测试网（chainId 97）入口已移除；旧缓存选过测试网的用户会自动回到主网。

@@ -33,7 +33,7 @@ export const PRESETS = {
         flexibleSplit: true,
       },
     ],
-    board: "0x63dDCa1A2D63120DC135b29E7241594bEBa387c3", // 羊王榜 V3 修复版主网（Portal 登记过滤 + 深度校验 + 两轮延时确认）
+    board: "0x8D8a0B836C3EC6c4F1BCe1a555DCB4768Bf1F506", // 羊王榜（GoatLeaderBuyback：榜单排名 + 20% 平台回购款）
     explorer: "https://bscscan.com",
     explorerName: "BscScan",
     currency: "BNB",

@@ -4,7 +4,7 @@ import VAULT_ABI from "./abi/GoatVault.json";
 import FACTORY_ABI from "./abi/GoatVaultFactory.json";
 import DIVIDEND_VAULT_ABI from "./abi/GoatDividendVault.json";
 import DIVIDEND_FACTORY_ABI from "./abi/GoatDividendVaultFactory.json";
-import BOARD_ABI from "./abi/GoatLeaderBoardV3.json";
+import BOARD_ABI from "./abi/GoatLeaderBuyback.json";
 import { isAddr, sameAddr } from "./format.js";
 
 export { VAULT_ABI, FACTORY_ABI, DIVIDEND_VAULT_ABI, DIVIDEND_FACTORY_ABI, BOARD_ABI };
@@ -70,28 +70,44 @@ export async function loadBoard(provider, cfg) {
   if (!isAddr(cfg.board)) return null;
   try {
     const b = new Contract(cfg.board, BOARD_ABI, provider);
-    const [lead, due, rounds, complete, roundStart, interval, nextDue, lastUpdate, usdtPerBnb] = await Promise.all([
-      b.leader(),
-      safe(b.due(), false),
-      safe(b.rounds(), 0n),
-      safe(b.passComplete(), false),
-      safe(b.roundStart(), 0n),
-      safe(b.interval(), 600n),
-      safe(b.nextDue(), 0n),
-      safe(b.lastUpdate(), 0n),
-      safe(b.bnbUsdWad(), 0n),
-    ]);
+    const [best, bestCap, confirmed, confirmedCap, pendingLeader, pendingStreak, rounds, lastFinalizeAt, interval, bnbUsd, topLength, block] =
+      await Promise.all([
+        safe(b.best(), ZERO),
+        safe(b.bestCap(), 0n),
+        safe(b.confirmed(), ZERO),
+        safe(b.confirmedCap(), 0n),
+        safe(b.pendingLeader(), ZERO),
+        safe(b.pendingStreak(), 0n),
+        safe(b.rounds(), 0n),
+        safe(b.lastFinalizeAt(), 0n),
+        safe(b.ROUND_INTERVAL(), 3600n),
+        safe(b.bnbUsdWad(), 0n),
+        safe(b.topLength(), 0n),
+        safe(provider.getBlock("latest"), null),
+      ]);
+    const hasConfirmed = !!confirmed && confirmed !== ZERO;
+    const last = BigInt(lastFinalizeAt ?? 0n);
+    const intv = BigInt(interval ?? 3600n);
+    const now = BigInt(block?.timestamp ?? Math.floor(Date.now() / 1000));
+    const nextDue = last > 0n ? last + intv : 0n;
+    const top = BigInt(topLength ?? 0n);
     return {
-      coin: pick(lead, "coin", 0),
-      cap: BigInt(pick(lead, "marketCap", 1) ?? 0n),
-      due: !!due,
+      coin: hasConfirmed ? confirmed : best,
+      cap: BigInt((hasConfirmed ? confirmedCap : bestCap) ?? 0n),
+      due: last === 0n || now >= nextDue,
       rounds: Number(rounds),
-      complete: !!complete,
-      roundStart: Number(roundStart),
-      interval: Number(interval),
+      complete: top > 0n,
+      roundStart: Number(last),
+      interval: Number(intv),
       nextDue: Number(nextDue),
-      lastUpdate: Number(lastUpdate),
-      usdtPerBnb: BigInt(usdtPerBnb ?? 0n),
+      lastUpdate: Number(last),
+      usdtPerBnb: BigInt(bnbUsd ?? 0n),
+      best,
+      bestCap: BigInt(bestCap ?? 0n),
+      confirmed,
+      confirmedCap: BigInt(confirmedCap ?? 0n),
+      pendingLeader,
+      pendingStreak: Number(pendingStreak),
     };
   } catch (_) {
     return null;

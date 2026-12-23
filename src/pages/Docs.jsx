@@ -61,7 +61,7 @@ function allocRows(f) {
     }
   } else if (f.flexibleSplit && !legacy) {
     rows.push({ k: "本币销毁", v: "0–70%（发射时自选，默认 40%）" });
-    rows.push({ k: "羊王回购", v: "20%（写死）", gold: true });
+    rows.push({ k: "平台回购款（BNB 直转项目平台控制地址）", v: "20%（写死）", gold: true });
     rows.push({ k: "托底", v: "70% − 本币销毁（默认 30%）" });
   } else {
     rows.push({ k: "本币销毁", v: `${a / 100}%` });
@@ -187,7 +187,7 @@ export default function DocsPage() {
             ))}
           </div>
           <p className="muted sm docs-note">
-            表内比例是<b>金库实收税额</b>（Flap 税引擎先抽 5% 渠道费之后的 95%）。两种现役工厂统一：平台维护费 <b>10% 写死</b>、回购羊王 <b>20% 写死</b>，均<b>从金库分配里出、不额外加税</b>；剩余 <b>70%</b> 由开发者发射时自选——托底与销毁机制在本币销毁 / 托底间分（默认 40/30），销毁分红模型在销毁分红 BNB / 自动做市间分（默认 50/20），比例经 <code className="mono">vaultData</code> 写入并在链上校验。
+            表内比例是<b>金库实收税额</b>（Flap 税引擎先抽 5% 渠道费之后的 95%）。两种现役工厂统一：平台维护费 <b>10% 写死</b>，均<b>从金库分配里出、不额外加税</b>；剩余 <b>70%</b> 由开发者发射时自选——托底与销毁机制在本币销毁 / 托底间分（默认 40/30），销毁分红模型在销毁分红 BNB / 自动做市间分（默认 50/20），比例经 <code className="mono">vaultData</code> 写入并在链上校验。其中 20% 这一腿两种模型不同：<b>托底与销毁（GoatVault）</b>的 20% 是<b>平台回购款</b>，以 BNB 直接转给项目平台控制的地址 <code className="mono">0x8D8a…F506</code>，该地址由项目方控制且可升级，金库本身不保证这笔资金用于回购；<b>销毁分红模型</b>的 20% 是金库内的羊王回购池，由机器人买入当前市值第一并销毁。
           </p>
         </section>
 
@@ -196,7 +196,7 @@ export default function DocsPage() {
           <SecHead eyebrow="ALLOCATION LEGS" title="每条分配腿的机制" sub="实收税额 = Flap 抽走 5% 渠道费之后、真正打进金库的那部分税。" />
           <div className="docs-legs">
             <Leg tone="t-lead" k="PLATFORM" title="平台维护费" share="10%（写死）">
-              服务器维护与网站维护费用，从金库实收税额里固定划出 10%：两种模型统一（写死在合约里，发射时不会因此多加税）。
+              服务器维护、网站维护、合约审计与 Keeper 基础设施费用，从金库实收税额里固定划出 10%：两种模型统一（写死在合约里，发射时不会因此多加税）。
             </Leg>
             <Leg tone="t-burn" k="BURN" title="本币销毁（托底与销毁机制）" share="0–70%（默认 40%）">
               机器人用本币销毁罐里的 {sym} 在市场上买回本币，直接转入黑洞地址，流通量真实减少。每轮注入 0.00009–0.0003 BNB，最短间隔 1 秒（每秒一笔），单笔仍受上限约束。
@@ -209,26 +209,29 @@ export default function DocsPage() {
               <b>不是加池子拿 LP</b>，而是机器人来回买卖：用做市罐里的 {sym} 先买入本币，再把买到的本币全部卖回 {sym}，所得回罐滚动。
               单笔原子执行，卖腿失败整笔回滚，不锁 LP、不加池子。
             </Leg>
-            <Leg tone="t-lead" k="LEADER" title="羊王回购 / 榜首回购" share="20%">
-              机器人从榜单读取当前市值第一的代币（当前羊王）；榜首池累计达到 <code className="mono">burnMin</code>（当前 0.006 BNB）后，把池子里的 BNB <b>整池一次性买入并销毁</b>，跳过 <code className="mono">maxTrade</code> 与深度限制；如果当前羊王就是这枚代币自己，同样直接整池买自己。池子不足 0.006 BNB 时不会触发。
+            <Leg tone="t-lead" k="FEE" title="平台回购款（托底与销毁 / GoatVault）" share="20%（写死）">
+              20% 税收以 <b>BNB</b> 形式<b>直接转给项目平台控制的地址</b> <code className="mono">0x8D8a0B836C3EC6c4F1BCe1a555DCB4768Bf1F506</code>，属于平台收取的回购费用。该地址由项目方控制且可升级，<b>金库本身不保证这笔资金用于回购</b>；资金到账后的具体用途由项目方安排，不在金库合约内强制执行。
+            </Leg>
+            <Leg tone="t-lead" k="LEADER" title="羊王回购 / 榜首回购（销毁分红模型）" share="20%">
+              仅销毁分红模型：机器人从榜单读取当前市值第一的代币（当前羊王）；榜首池累计达到 <code className="mono">burnMin</code>（当前 0.006 BNB）后，把池子里的 BNB <b>整池一次性买入并销毁</b>，跳过 <code className="mono">maxTrade</code> 与深度限制；如果当前羊王就是这枚代币自己，同样直接整池买自己。池子不足 0.006 BNB 时不会触发。
             </Leg>
             <Leg tone="t-rew" k="KEEPER" title="Keeper Gas 补贴" share="130%–150% · 硬顶 0.003 BNB">
               本币销毁、榜首买入、托底买入会在 swap 前先按 gas 预估计提并预付补贴；补贴率按 <b>130%–150%</b>、gas 价上限 <b>0.1 gwei</b>、单次硬顶 <b>0.003 BNB</b>、日上限 <b>5 BNB</b>。补贴只从本轮出金的池子扣，池子不够按余额封顶；直接发放失败会记入 <code className="mono">subsidyOwed</code>，执行者随时调用 <code className="mono">claimSubsidy()</code> 领取。当前有效参数以 <code className="mono">subsidyInfo()</code> 为准。
             </Leg>
             <Leg tone="t-sup" k="SUPPORT" title="托底（托底与销毁机制）" share="70% − 本币销毁（默认 30%）">
-              比例由开发者发射时自选（与本币销毁合计 70%，平台 10% 与回购羊王 20% 固定）。合约跟踪参考高点（只上移不跟跌）：市值只要跌破参考高点（相当于有人卖出），托底池就用储备买入回购，并可在连续区块继续买入直到回到参考高点（单笔上限 5 BNB，新开一轮间隔 5 分钟）；买入后记录持仓均价，回到参考高点且市值达到持仓均价 +15% 后开始止盈，只要价格维持在止盈线上方就连续卖出（每笔上限 5 BNB），直到托底池的币全部卖出；跌破止盈线则暂停，等回升再继续。托底池超过 50 BNB 的部分溢出转入销毁池。
+              比例由开发者发射时自选（与本币销毁合计 70%，平台 10% 与平台回购款 20% 固定）。合约跟踪参考高点（只上移不跟跌）：市值只要跌破参考高点（相当于有人卖出），托底池就用储备买入回购，并可在连续区块继续买入直到回到参考高点（单笔上限 5 BNB，新开一轮间隔 5 分钟）；买入后记录持仓均价，回到参考高点且市值达到持仓均价 +15% 后开始止盈，只要价格维持在止盈线上方就连续卖出（每笔上限 5 BNB），直到托底池的币全部卖出；跌破止盈线则暂停，等回升再继续。托底池超过 50 BNB 的部分溢出转入销毁池。
             </Leg>
           </div>
         </section>
 
         {/* 04 榜单与羊王回购 */}
         <section className="section" id="docs-board">
-          <SecHead eyebrow="LEADERBOARD" title="榜单与羊王回购" sub="全部工厂、全部模型共用一张榜单，按市值全局排序出唯一的「当前羊王」。" />
+          <SecHead eyebrow="LEADERBOARD" title="榜单与羊王回购" sub="全部工厂、全部模型共用一张榜单，按市值全局排序出唯一的「当前羊王」；榜单用于排名展示，销毁分红模型的榜首回购会按榜单买入，GoatVault 的 20% 平台回购款不读榜单、也不在链上执行回购。" />
           <div className="docs-two">
             <div className="card docs-box">
               <h3>榜单怎么排序</h3>
               <p>
-                榜单合约（GoatLeaderBoardV3）收录所有金库工厂的金库；每个金库的市值由预言机（Oracle）喂价，榜单按
+                榜单合约（GoatLeaderBuyback 内置榜单）收录所有金库工厂的金库；每个金库的市值由预言机（Oracle）喂价，榜单按
                 <b> 市值 = 价格 × 供应量 </b> 全局降序排，第 1 名就是市值第一的羊王，榜单只认数字、不认运营后台。市值统一以 <b>USDT</b> 结算（Flap Portal 的 BNB 报价 × PancakeSwap WBNB/USDT 实时汇率）。
               </p>
             </div>
@@ -289,7 +292,7 @@ export default function DocsPage() {
               {cfg.taxImpl ? <CopyBtn text={cfg.taxImpl} label="复制" toast={toast} /> : null}
             </div>
             <div className="docs-addr-row">
-              <span>GoatLeaderBoardV3（全局榜单）</span>
+              <span>GoatLeaderBuyback（内置榜单 + 平台回购款）</span>
               <code className="mono">{cfg.board || "—"}</code>
               {cfg.board ? <CopyBtn text={cfg.board} label="复制" toast={toast} /> : null}
             </div>
