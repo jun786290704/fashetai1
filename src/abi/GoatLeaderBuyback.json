@@ -1961,5 +1961,15 @@
   {
     "stateMutability": "payable",
     "type": "receive"
+  },
+  {
+    "type": "error",
+    "name": "BuybackCooldown",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "TwapNotReady",
+    "inputs": []
   }
 ]

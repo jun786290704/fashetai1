@@ -1,5 +1,337 @@
 [
   {
+    "type": "function",
+    "name": "band",
+    "constant": true,
+    "stateMutability": "view",
+    "payable": false,
+    "inputs": [],
+    "outputs": [
+      {
+        "type": "uint256",
+        "name": "marketCap"
+      },
+      {
+        "type": "uint256",
+        "name": "floor"
+      },
+      {
+        "type": "uint256",
+        "name": "ceiling"
+      },
+      {
+        "type": "uint256",
+        "name": "ref"
+      },
+      {
+        "type": "uint256",
+        "name": "inventory"
+      },
+      {
+        "type": "uint256",
+        "name": "reserve"
+      },
+      {
+        "type": "bool",
+        "name": "defending"
+      },
+      {
+        "type": "bool",
+        "name": "selling"
+      }
+    ]
+  },
+  {
+    "type": "function",
+    "name": "pools",
+    "constant": true,
+    "stateMutability": "view",
+    "payable": false,
+    "inputs": [],
+    "outputs": [
+      {
+        "type": "uint256",
+        "name": "ownNow"
+      },
+      {
+        "type": "uint256",
+        "name": "supportNow"
+      },
+      {
+        "type": "uint256",
+        "name": "inventory"
+      },
+      {
+        "type": "uint256",
+        "name": "income"
+      },
+      {
+        "type": "uint256",
+        "name": "bought"
+      },
+      {
+        "type": "uint256",
+        "name": "sold"
+      },
+      {
+        "type": "uint256",
+        "name": "unpriced"
+      }
+    ]
+  },
+  {
+    "type": "function",
+    "name": "stats",
+    "constant": true,
+    "stateMutability": "view",
+    "payable": false,
+    "inputs": [],
+    "outputs": [
+      {
+        "type": "uint256",
+        "name": "buys"
+      },
+      {
+        "type": "uint256",
+        "name": "sells"
+      },
+      {
+        "type": "uint256",
+        "name": "bought"
+      },
+      {
+        "type": "uint256",
+        "name": "sold"
+      },
+      {
+        "type": "uint256",
+        "name": "burnedOwn"
+      },
+      {
+        "type": "uint256",
+        "name": "rewardsPaid"
+      },
+      {
+        "type": "uint256",
+        "name": "pendingDead"
+      }
+    ]
+  },
+  {
+    "type": "function",
+    "name": "readiness",
+    "constant": true,
+    "stateMutability": "view",
+    "payable": false,
+    "inputs": [],
+    "outputs": [
+      {
+        "type": "bool",
+        "name": "canSupport"
+      },
+      {
+        "type": "bool",
+        "name": "canBurn"
+      },
+      {
+        "type": "uint256",
+        "name": "nextSupportAt"
+      },
+      {
+        "type": "uint256",
+        "name": "nextBurnAt"
+      }
+    ]
+  },
+  {
+    "type": "function",
+    "name": "config",
+    "constant": true,
+    "stateMutability": "view",
+    "payable": false,
+    "inputs": [],
+    "outputs": [
+      {
+        "type": "uint16",
+        "name": "ownBurnBps"
+      },
+      {
+        "type": "uint16",
+        "name": "leaderBps"
+      },
+      {
+        "type": "uint16",
+        "name": "supportBps"
+      },
+      {
+        "type": "uint16",
+        "name": "slipBps"
+      },
+      {
+        "type": "uint16",
+        "name": "supportBandBps"
+      },
+      {
+        "type": "uint16",
+        "name": "supportTrimBps"
+      },
+      {
+        "type": "uint16",
+        "name": "rewardBps"
+      },
+      {
+        "type": "uint256",
+        "name": "maxTrade"
+      },
+      {
+        "type": "uint256",
+        "name": "dailyCap"
+      },
+      {
+        "type": "uint256",
+        "name": "supportMaxTrade"
+      },
+      {
+        "type": "uint256",
+        "name": "supportGap"
+      },
+      {
+        "type": "uint256",
+        "name": "burnGap"
+      },
+      {
+        "type": "uint256",
+        "name": "burnMin"
+      },
+      {
+        "type": "uint256",
+        "name": "rewardGasPrice"
+      },
+      {
+        "type": "uint256",
+        "name": "rewardDailyCap"
+      }
+    ]
+  },
+  {
+    "type": "function",
+    "name": "subsidyInfo",
+    "constant": true,
+    "stateMutability": "view",
+    "payable": false,
+    "inputs": [],
+    "outputs": [
+      {
+        "type": "uint256",
+        "name": "cap"
+      },
+      {
+        "type": "uint16",
+        "name": "rewardBps"
+      },
+      {
+        "type": "uint256",
+        "name": "rewardGasPrice"
+      },
+      {
+        "type": "uint256",
+        "name": "rewardDailyCap"
+      },
+      {
+        "type": "uint256",
+        "name": "rewardedToday"
+      }
+    ]
+  },
+  {
+    "type": "function",
+    "name": "subsidyOwed",
+    "constant": true,
+    "stateMutability": "view",
+    "payable": false,
+    "inputs": [
+      {
+        "type": "address",
+        "name": "who"
+      }
+    ],
+    "outputs": [
+      {
+        "type": "uint256",
+        "name": ""
+      }
+    ]
+  },
+  {
+    "type": "function",
+    "name": "description",
+    "constant": true,
+    "stateMutability": "view",
+    "payable": false,
+    "inputs": [],
+    "outputs": [
+      {
+        "type": "string",
+        "name": ""
+      }
+    ]
+  },
+  {
+    "type": "function",
+    "name": "burn",
+    "constant": false,
+    "payable": false,
+    "inputs": [],
+    "outputs": [
+      {
+        "type": "uint256",
+        "name": "burned"
+      }
+    ]
+  },
+  {
+    "type": "function",
+    "name": "support",
+    "constant": false,
+    "payable": false,
+    "inputs": [],
+    "outputs": [
+      {
+        "type": "uint8",
+        "name": "side"
+      },
+      {
+        "type": "uint256",
+        "name": "bnb"
+      },
+      {
+        "type": "uint256",
+        "name": "coins"
+      }
+    ]
+  },
+  {
+    "type": "function",
+    "name": "sync",
+    "constant": false,
+    "payable": false,
+    "inputs": [],
+    "outputs": [
+      {
+        "type": "uint256",
+        "name": "booked"
+      }
+    ]
+  },
+  {
+    "type": "function",
+    "name": "claimSubsidy",
+    "constant": false,
+    "payable": false,
+    "inputs": [],
+    "outputs": []
+  },
+  {
     "inputs": [],
     "stateMutability": "nonpayable",
     "type": "constructor"
@@ -540,975 +872,6 @@
     ],
     "name": "TaxDeferred",
     "type": "event"
-  },
-  {
-    "inputs": [],
-    "name": "BPS",
-    "outputs": [
-      {
-        "internalType": "uint256",
-        "name": "",
-        "type": "uint256"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "DEAD",
-    "outputs": [
-      {
-        "internalType": "address",
-        "name": "",
-        "type": "address"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "FLEX_BPS",
-    "outputs": [
-      {
-        "internalType": "uint256",
-        "name": "",
-        "type": "uint256"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "LEADER_BPS",
-    "outputs": [
-      {
-        "internalType": "uint256",
-        "name": "",
-        "type": "uint256"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "PLATFORM_BPS",
-    "outputs": [
-      {
-        "internalType": "uint256",
-        "name": "",
-        "type": "uint256"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "PLATFORM_FEE_RECIPIENT",
-    "outputs": [
-      {
-        "internalType": "address",
-        "name": "",
-        "type": "address"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "band",
-    "outputs": [
-      {
-        "internalType": "uint256",
-        "name": "marketCap",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint256",
-        "name": "floor",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint256",
-        "name": "ceiling",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint256",
-        "name": "ref",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint256",
-        "name": "inventory",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint256",
-        "name": "reserve",
-        "type": "uint256"
-      },
-      {
-        "internalType": "bool",
-        "name": "defending",
-        "type": "bool"
-      },
-      {
-        "internalType": "bool",
-        "name": "selling",
-        "type": "bool"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "burn",
-    "outputs": [
-      {
-        "internalType": "uint256",
-        "name": "burned",
-        "type": "uint256"
-      }
-    ],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "burnTarget",
-    "outputs": [
-      {
-        "internalType": "address",
-        "name": "",
-        "type": "address"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "claimSubsidy",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "commission",
-    "outputs": [
-      {
-        "internalType": "address",
-        "name": "recipient",
-        "type": "address"
-      },
-      {
-        "internalType": "bool",
-        "name": "rateAvailable",
-        "type": "bool"
-      },
-      {
-        "internalType": "uint256",
-        "name": "taxRateBps",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint256",
-        "name": "feePerBNB",
-        "type": "uint256"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "config",
-    "outputs": [
-      {
-        "components": [
-          {
-            "internalType": "uint16",
-            "name": "ownBurnBps",
-            "type": "uint16"
-          },
-          {
-            "internalType": "uint16",
-            "name": "leaderBps",
-            "type": "uint16"
-          },
-          {
-            "internalType": "uint16",
-            "name": "supportBps",
-            "type": "uint16"
-          },
-          {
-            "internalType": "uint16",
-            "name": "slipBps",
-            "type": "uint16"
-          },
-          {
-            "internalType": "uint16",
-            "name": "supportBandBps",
-            "type": "uint16"
-          },
-          {
-            "internalType": "uint16",
-            "name": "supportTrimBps",
-            "type": "uint16"
-          },
-          {
-            "internalType": "uint16",
-            "name": "rewardBps",
-            "type": "uint16"
-          },
-          {
-            "internalType": "uint256",
-            "name": "maxTrade",
-            "type": "uint256"
-          },
-          {
-            "internalType": "uint256",
-            "name": "dailyCap",
-            "type": "uint256"
-          },
-          {
-            "internalType": "uint256",
-            "name": "supportMaxTrade",
-            "type": "uint256"
-          },
-          {
-            "internalType": "uint256",
-            "name": "supportGap",
-            "type": "uint256"
-          },
-          {
-            "internalType": "uint256",
-            "name": "burnGap",
-            "type": "uint256"
-          },
-          {
-            "internalType": "uint256",
-            "name": "burnMin",
-            "type": "uint256"
-          },
-          {
-            "internalType": "uint256",
-            "name": "rewardGasPrice",
-            "type": "uint256"
-          },
-          {
-            "internalType": "uint256",
-            "name": "rewardDailyCap",
-            "type": "uint256"
-          }
-        ],
-        "internalType": "struct VaultConfig",
-        "name": "",
-        "type": "tuple"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "description",
-    "outputs": [
-      {
-        "internalType": "string",
-        "name": "",
-        "type": "string"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "developerRecipient",
-    "outputs": [
-      {
-        "internalType": "address",
-        "name": "",
-        "type": "address"
-      }
-    ],
-    "stateMutability": "pure",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "flushDead",
-    "outputs": [
-      {
-        "internalType": "uint256",
-        "name": "own",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint256",
-        "name": "leader",
-        "type": "uint256"
-      }
-    ],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "forwardDividends",
-    "outputs": [
-      {
-        "internalType": "uint256",
-        "name": "amount",
-        "type": "uint256"
-      }
-    ],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "coin_",
-        "type": "address"
-      },
-      {
-        "internalType": "address",
-        "name": "creator_",
-        "type": "address"
-      }
-    ],
-    "name": "initialize",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "leaderBurn",
-    "outputs": [
-      {
-        "internalType": "uint256",
-        "name": "burned",
-        "type": "uint256"
-      }
-    ],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "to",
-        "type": "address"
-      }
-    ],
-    "name": "leaderLeg",
-    "outputs": [
-      {
-        "internalType": "uint256",
-        "name": "",
-        "type": "uint256"
-      }
-    ],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "leaderTarget",
-    "outputs": [
-      {
-        "internalType": "address",
-        "name": "",
-        "type": "address"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "pools",
-    "outputs": [
-      {
-        "components": [
-          {
-            "internalType": "uint256",
-            "name": "ownNow",
-            "type": "uint256"
-          },
-          {
-            "internalType": "uint256",
-            "name": "leaderNow",
-            "type": "uint256"
-          },
-          {
-            "internalType": "uint256",
-            "name": "supportNow",
-            "type": "uint256"
-          },
-          {
-            "internalType": "uint256",
-            "name": "inventory",
-            "type": "uint256"
-          },
-          {
-            "internalType": "uint256",
-            "name": "income",
-            "type": "uint256"
-          },
-          {
-            "internalType": "uint256",
-            "name": "bought",
-            "type": "uint256"
-          },
-          {
-            "internalType": "uint256",
-            "name": "sold",
-            "type": "uint256"
-          },
-          {
-            "internalType": "uint256",
-            "name": "unpriced",
-            "type": "uint256"
-          }
-        ],
-        "internalType": "struct GoatVault.Pools",
-        "name": "p",
-        "type": "tuple"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "processDeveloperTax",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "token",
-        "type": "address"
-      },
-      {
-        "internalType": "uint256",
-        "name": "amount",
-        "type": "uint256"
-      }
-    ],
-    "name": "pushToDead",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "readiness",
-    "outputs": [
-      {
-        "internalType": "bool",
-        "name": "canSupport",
-        "type": "bool"
-      },
-      {
-        "internalType": "bool",
-        "name": "canBurn",
-        "type": "bool"
-      },
-      {
-        "internalType": "bool",
-        "name": "canLeaderBurn",
-        "type": "bool"
-      },
-      {
-        "internalType": "uint256",
-        "name": "nextSupportAt",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint256",
-        "name": "nextBurnAt",
-        "type": "uint256"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "next",
-        "type": "address"
-      }
-    ],
-    "name": "setFeeRecipient",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "bool",
-        "name": "on",
-        "type": "bool"
-      }
-    ],
-    "name": "setHalted",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "next",
-        "type": "address"
-      }
-    ],
-    "name": "setLeaderBoard",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "components": [
-          {
-            "internalType": "uint16",
-            "name": "ownBurnBps",
-            "type": "uint16"
-          },
-          {
-            "internalType": "uint16",
-            "name": "leaderBps",
-            "type": "uint16"
-          },
-          {
-            "internalType": "uint16",
-            "name": "supportBps",
-            "type": "uint16"
-          },
-          {
-            "internalType": "uint16",
-            "name": "slipBps",
-            "type": "uint16"
-          },
-          {
-            "internalType": "uint16",
-            "name": "supportBandBps",
-            "type": "uint16"
-          },
-          {
-            "internalType": "uint16",
-            "name": "supportTrimBps",
-            "type": "uint16"
-          },
-          {
-            "internalType": "uint16",
-            "name": "rewardBps",
-            "type": "uint16"
-          },
-          {
-            "internalType": "uint256",
-            "name": "maxTrade",
-            "type": "uint256"
-          },
-          {
-            "internalType": "uint256",
-            "name": "dailyCap",
-            "type": "uint256"
-          },
-          {
-            "internalType": "uint256",
-            "name": "supportMaxTrade",
-            "type": "uint256"
-          },
-          {
-            "internalType": "uint256",
-            "name": "supportGap",
-            "type": "uint256"
-          },
-          {
-            "internalType": "uint256",
-            "name": "burnGap",
-            "type": "uint256"
-          },
-          {
-            "internalType": "uint256",
-            "name": "burnMin",
-            "type": "uint256"
-          },
-          {
-            "internalType": "uint256",
-            "name": "rewardGasPrice",
-            "type": "uint256"
-          },
-          {
-            "internalType": "uint256",
-            "name": "rewardDailyCap",
-            "type": "uint256"
-          }
-        ],
-        "internalType": "struct VaultConfig",
-        "name": "next",
-        "type": "tuple"
-      }
-    ],
-    "name": "setParams",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "stats",
-    "outputs": [
-      {
-        "internalType": "uint256",
-        "name": "buys",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint256",
-        "name": "sells",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint256",
-        "name": "bought",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint256",
-        "name": "sold",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint256",
-        "name": "burnedOwn",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint256",
-        "name": "burnedLeader",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint256",
-        "name": "rewardsPaid",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint256",
-        "name": "pendingDead",
-        "type": "uint256"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "subsidyInfo",
-    "outputs": [
-      {
-        "internalType": "uint256",
-        "name": "cap",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint16",
-        "name": "rewardBps",
-        "type": "uint16"
-      },
-      {
-        "internalType": "uint256",
-        "name": "rewardGasPrice",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint256",
-        "name": "rewardDailyCap",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint256",
-        "name": "rewardedToday",
-        "type": "uint256"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "who",
-        "type": "address"
-      }
-    ],
-    "name": "subsidyOwed",
-    "outputs": [
-      {
-        "internalType": "uint256",
-        "name": "",
-        "type": "uint256"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "support",
-    "outputs": [
-      {
-        "internalType": "uint8",
-        "name": "side",
-        "type": "uint8"
-      },
-      {
-        "internalType": "uint256",
-        "name": "bnb",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint256",
-        "name": "coins",
-        "type": "uint256"
-      }
-    ],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "supportPosition",
-    "outputs": [
-      {
-        "internalType": "uint256",
-        "name": "coins",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint256",
-        "name": "costBnb",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint256",
-        "name": "avgCostMarketCap",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint256",
-        "name": "takeProfitMarketCap",
-        "type": "uint256"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "token",
-        "type": "address"
-      },
-      {
-        "internalType": "address",
-        "name": "to",
-        "type": "address"
-      }
-    ],
-    "name": "sweep",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "sync",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "vaultQuoteToken",
-    "outputs": [
-      {
-        "internalType": "address",
-        "name": "",
-        "type": "address"
-      }
-    ],
-    "stateMutability": "pure",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "vaultSpecVersion",
-    "outputs": [
-      {
-        "internalType": "string",
-        "name": "",
-        "type": "string"
-      }
-    ],
-    "stateMutability": "pure",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "vaultUISchema",
-    "outputs": [
-      {
-        "components": [
-          {
-            "internalType": "string",
-            "name": "vaultType",
-            "type": "string"
-          },
-          {
-            "internalType": "string",
-            "name": "description",
-            "type": "string"
-          },
-          {
-            "components": [
-              {
-                "internalType": "string",
-                "name": "name",
-                "type": "string"
-              },
-              {
-                "internalType": "string",
-                "name": "description",
-                "type": "string"
-              },
-              {
-                "components": [
-                  {
-                    "internalType": "string",
-                    "name": "name",
-                    "type": "string"
-                  },
-                  {
-                    "internalType": "string",
-                    "name": "fieldType",
-                    "type": "string"
-                  },
-                  {
-                    "internalType": "string",
-                    "name": "description",
-                    "type": "string"
-                  },
-                  {
-                    "internalType": "uint8",
-                    "name": "decimals",
-                    "type": "uint8"
-                  }
-                ],
-                "internalType": "struct FieldDescriptor[]",
-                "name": "inputs",
-                "type": "tuple[]"
-              },
-              {
-                "components": [
-                  {
-                    "internalType": "string",
-                    "name": "name",
-                    "type": "string"
-                  },
-                  {
-                    "internalType": "string",
-                    "name": "fieldType",
-                    "type": "string"
-                  },
-                  {
-                    "internalType": "string",
-                    "name": "description",
-                    "type": "string"
-                  },
-                  {
-                    "internalType": "uint8",
-                    "name": "decimals",
-                    "type": "uint8"
-                  }
-                ],
-                "internalType": "struct FieldDescriptor[]",
-                "name": "outputs",
-                "type": "tuple[]"
-              },
-              {
-                "components": [
-                  {
-                    "internalType": "string",
-                    "name": "tokenType",
-                    "type": "string"
-                  },
-                  {
-                    "internalType": "string",
-                    "name": "amountFieldName",
-                    "type": "string"
-                  }
-                ],
-                "internalType": "struct ApproveAction[]",
-                "name": "approvals",
-                "type": "tuple[]"
-              },
-              {
-                "internalType": "bool",
-                "name": "isInputArray",
-                "type": "bool"
-              },
-              {
-                "internalType": "bool",
-                "name": "isOutputArray",
-                "type": "bool"
-              },
-              {
-                "internalType": "bool",
-                "name": "isWriteMethod",
-                "type": "bool"
-              }
-            ],
-            "internalType": "struct VaultMethodSchema[]",
-            "name": "methods",
-            "type": "tuple[]"
-          }
-        ],
-        "internalType": "struct VaultUISchema",
-        "name": "schema",
-        "type": "tuple"
-      }
-    ],
-    "stateMutability": "pure",
-    "type": "function"
   },
   {
     "stateMutability": "payable",

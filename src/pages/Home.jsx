@@ -6,7 +6,7 @@ import { useApp, getEth } from "../store.jsx";
 import { Header, Footer, QQ_GROUP_URL, TELEGRAM_GROUP_URL, DEBOX_GROUP_URL } from "../layout.jsx";
 import { SecHead, Avatar, Crown, Addr, CopyBtn } from "../ui.jsx";
 import { fmtBnb, fmtToken, fmtPrice, fmtUsd, fmtInt, mmss, ago, shortAddr, sameAddr, errText } from "../format.js";
-import { DIVIDEND_VAULT_ABI, VAULT_ABI, ERC20_ABI, erc20Iface, dividendVaultIface, vaultIface } from "../chain.js";
+import { DIVIDEND_VAULT_ABI, VAULT_ABI, BOARD_ABI, ERC20_ABI, erc20Iface, dividendVaultIface, vaultIface } from "../chain.js";
 import TradeModal from "../TradeModal.jsx";
 
 function useNow(ms = 1000) {
@@ -57,7 +57,8 @@ function Hero({ onGoBoard }) {
             配一台<span className="grad-gold">永不停机的金库</span>
           </h1>
           <p className="hero-sub">
-            <b>多金库工厂发射平台</b>，<b>20%</b> 回购羊王代币，<b>由合约检查在该平台发射的代币，市值第一者为羊王</b>！
+            <b>多金库工厂发射平台</b>：每笔税费的 <b>20%</b> 直接注入榜单合约，由榜单扫描、结算并回购销毁当前确认榜一；
+            <b>合约按链上市值排名，连续确认后即为当期羊王</b>。
             <br />
             平台现有：<b>托底自销毁金库工厂</b>、<b>销毁代币分红 BNB 工厂</b>。
           </p>
@@ -78,7 +79,7 @@ function Hero({ onGoBoard }) {
               <span>已建金库（全部模型）</span>
             </div>
             <div className="hstat">
-              <b className="mono">{data.loading && !rows.length ? "…" : fmtBnb(totals.burned, 2)}</b>
+              <b className="mono">{data.loading && !rows.length ? "…" : fmtToken(totals.burned)}</b>
               <span>累计销毁（枚）</span>
             </div>
             <div className="hstat">
@@ -127,7 +128,11 @@ function Hero({ onGoBoard }) {
                 </div>
                 <div className="hc-meta">
                   <span>第 <b className="mono">{board.rounds + 1}</b> 轮</span>
-                  <span>榜首池满 0.006 BNB 后整池一次买入销毁</span>
+                  <span>
+                    {board.due
+                      ? "已到结算窗口：先完成工厂扫描，再结算排名"
+                      : "20% 税费直注榜单合约，结算确认后回购销毁"}
+                  </span>
                 </div>
               </div>
               {leaderRow ? (
@@ -154,11 +159,10 @@ function readyLabel(r) {
   if (!r.ready) return "—";
   if (r.model === "dividend") {
     if (r.ready.canSupport) return "做市就绪";
-    if (r.ready.canLeaderBurn) return "羊王就绪";
+    if (r.ready.canLeaderBurn) return "羊王回购就绪";
     return "冷却中";
   }
   if (r.ready.canSupport) return "托底就绪";
-  if (r.ready.canLeaderBurn) return "榜首就绪";
   if (r.ready.canBurn) return "销毁就绪";
   return "冷却中";
 }
@@ -225,7 +229,7 @@ function BoardTable({ rows, sel, onSel, onTrade }) {
                 <div className="vault-cell">
                   <Addr value={r.vault} head={6} tail={4} toast={toast} className="sm" />
                   {r.isLeader ? <span className="badge gold">榜首</span> : null}
-                  <span className={`badge ${r.ready && (r.ready.canSupport || r.ready.canBurn || r.ready.canLeaderBurn) ? "on" : ""}`}>
+                  <span className={`badge ${r.ready && (r.ready.canSupport || r.ready.canBurn || (r.model === "dividend" && r.ready.canLeaderBurn)) ? "on" : ""}`}>
                     {readyLabel(r)}
                   </span>
                   <button type="button" className="btn btn-gold btn-xs" onClick={(e) => { e.stopPropagation(); onTrade(r); }}>买卖</button>
@@ -236,6 +240,252 @@ function BoardTable({ rows, sel, onSel, onTrade }) {
         </tbody>
       </table>
       <p className="table-note muted sm">点任意一行查看该金库的托底与销毁明细与市值区间；地址旁的「复制」可复制完整代币 / 金库地址。</p>
+    </div>
+  );
+}
+
+const BOARD_ERR_CN = {
+  TooSoon: "结算间隔未到（每轮至少 1 小时），请等倒计时结束后再结算。",
+  NoRanking: "本轮还没有工厂完成扫描快照：请先对每个已登记工厂点「扫描」直到本轮完成，再结算排名。",
+  FactoryNotListed: "该工厂未在榜单合约登记，无法扫描。",
+  BadBatch: "扫描批次非法：每次 limit 需在 1–10 之间。",
+  BuybackCooldown: "回购冷却中（约 10 分钟一次），请稍后再试。",
+  NoConfirmedLeader: "还没有连续轮次 + 确认延迟通过的榜一，暂不能回购。",
+  BuybackPoolTooSmall: "可花回购资金不足：合约需保留 gas 储备与 keeper 补贴，且单笔可花金额要达到最小回购额。",
+  TwapNotReady: "榜一 TWAP、汇率或供应尚未就绪，稍后再试。",
+  QuoteFailed: "链上报价失败（深度不足、未迁移或交易对异常）。",
+  BuybackSwapFailed: "回购兑换失败（滑点 / 流动性 / 代币税），可稍后重试。",
+  NotFactory: "该地址不是已登记的金库工厂。",
+};
+
+const ZERO_ADDR = "0x0000000000000000000000000000000000000000";
+
+// 榜单合约 keeper 面板：分页扫描工厂 → 到点结算 → 执行确认榜一回购。
+// 这些写操作只存在于 GoatLeaderBuyback（独立站），不在单个金库组件内。
+function BoardKeeper({ board }) {
+  const { cfg, provider, wallet, connect, switchTo, refresh, toast } = useApp();
+  const [busy, setBusy] = useState("");
+  const [err, setErr] = useState("");
+  const now = useNow();
+
+  const bc = useMemo(
+    () => (cfg.board && provider ? new Contract(cfg.board, BOARD_ABI, provider) : null),
+    [cfg.board, provider]
+  );
+
+  if (!board || !bc) return null;
+
+  const remain = board.nextDue ? Math.max(0, board.nextDue - now) : 0;
+  const L = board.limits || {};
+  const gasFloor = (L.gasReserve || 0n) + (L.maxGasSubsidy || 0n);
+  const spendable = board.balance > gasFloor ? board.balance - gasFloor : 0n;
+  const hasConfirmed = !!board.confirmed && board.confirmed !== ZERO_ADDR;
+  const buyFunded = hasConfirmed && spendable >= (L.minBuy || 0n);
+  const topList = Array.isArray(board.topList) ? board.topList.slice(0, 5) : [];
+
+  const run = async (key, fn, args, pendingMsg, okMsg) => {
+    if (busy) return;
+    setErr("");
+    try {
+      const eth = getEth();
+      if (!eth) throw new Error("未检测到浏览器钱包：请先安装 MetaMask 或 OKX 钱包，然后刷新本页");
+      if (!wallet.address) {
+        const c = await connect();
+        if (!c.ok) throw new Error(c.error || "请先连接钱包");
+      }
+      let accs = [];
+      try {
+        accs = await eth.request({ method: "eth_accounts" });
+      } catch (_) {
+        accs = [];
+      }
+      if (!accs || !accs.length) accs = await eth.request({ method: "eth_requestAccounts" });
+      if (!accs || !accs.length) throw new Error("钱包没有返回账户，请先在钱包里解锁");
+      const cid = Number(await eth.request({ method: "eth_chainId" }));
+      if (cid !== cfg.chainId) {
+        const s = await switchTo();
+        if (!s.ok) throw new Error(s.error || `请先把钱包切换到「${cfg.name}」`);
+      }
+
+      const data = bc.interface.encodeFunctionData(fn, args || []);
+      try {
+        await provider.call({ from: accs[0], to: cfg.board, data });
+      } catch (e) {
+        const raw = e?.data || e?.info?.error?.data || e?.error?.data;
+        let name = "";
+        try {
+          const parsed = raw && bc.interface.parseError(raw);
+          name = parsed?.name || "";
+        } catch (_) {}
+        throw new Error(`预演未通过：${(name && BOARD_ERR_CN[name]) || errText(e)}`);
+      }
+
+      setBusy(key);
+      toast("info", pendingMsg);
+      const signer = await new BrowserProvider(eth).getSigner(accs[0]);
+      const tx = await signer.sendTransaction({ to: cfg.board, data });
+      const rc = await tx.wait();
+      if (!rc || Number(rc.status) !== 1) throw new Error("交易已上链但执行失败");
+      toast("ok", okMsg);
+      refresh();
+    } catch (e) {
+      const rej = e && (e.code === "ACTION_REJECTED" || e.code === 4001 || e?.info?.error?.code === 4001);
+      setErr(rej ? "你已在钱包里取消了这笔交易" : errText(e));
+    } finally {
+      setBusy("");
+    }
+  };
+
+  return (
+    <div className="card" style={{ margin: "14px 0", padding: "16px 18px" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
+        <div>
+          <h4 style={{ margin: "0 0 4px" }}>榜单维护 · Keeper</h4>
+          <span className="muted sm">
+            任何人都可触发：先把每个工厂本轮扫描完成，再结算；榜一连续确认后执行回购。执行者按合约规则获得 gas 补贴。
+          </span>
+        </div>
+        <div className="vp-exec-meta" style={{ margin: 0 }}>
+          <span className="vp-exec-chip">当前第 <b className="mono">{board.rounds + 1}</b> 轮</span>
+          <span className="vp-exec-chip">
+            {board.due ? <b className="t-own">已到结算窗口</b> : <>结算倒计时 <b className="mono">{mmss(remain)}</b></>}
+          </span>
+          <span className="vp-exec-chip">榜单合约余额 <b className="mono">{fmtBnb(board.balance, 6)} {cfg.symbol}</b></span>
+          <span className="vp-exec-chip">可用于回购 <b className="mono">{fmtBnb(spendable, 6)} {cfg.symbol}</b></span>
+        </div>
+      </div>
+
+      <div className="vp-grid" style={{ marginTop: 12 }}>
+        <div className="vp-box">
+          <h4>确认与候选</h4>
+          <dl className="kv">
+            <dt>确认榜一</dt>
+            <dd>{hasConfirmed ? <Addr value={board.confirmed} head={6} tail={4} toast={toast} /> : <span className="muted">尚未确认</span>}</dd>
+            <dt>确认市值</dt>
+            <dd className="mono">{board.confirmedCap ? fmtUsd(board.confirmedCap) : "—"}</dd>
+            <dt>待确认 / 连胜</dt>
+            <dd>
+              {board.pendingLeader && board.pendingLeader !== ZERO_ADDR ? (
+                <>
+                  <Addr value={board.pendingLeader} head={6} tail={4} toast={toast} />
+                  <span className="muted sm"> · 连续 {board.pendingStreak} 轮</span>
+                </>
+              ) : (
+                <span className="muted">无</span>
+              )}
+            </dd>
+            <dt>候选榜</dt>
+            <dd>
+              {topList.length ? (
+                <span style={{ display: "inline-flex", flexDirection: "column", gap: 4 }}>
+                  {topList.map((it, i) => (
+                    <span key={it.coin} className="mono sm" style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>
+                      <b>#{i + 1}</b>
+                      <Addr value={it.coin} head={6} tail={4} toast={toast} />
+                      <span className="muted">{fmtUsd(it.cap)}</span>
+                    </span>
+                  ))}
+                </span>
+              ) : (
+                <span className="muted">本轮暂无已提交快照</span>
+              )}
+            </dd>
+          </dl>
+        </div>
+
+        <div className="vp-box">
+          <h4>工厂扫描进度</h4>
+          {board.factories && board.factories.length ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {board.factories.map((f) => {
+                const pct = f.passSize > 0n ? Math.min(100, Number((f.cursor * 10000n) / f.passSize) / 100) : 0;
+                const done = !f.passActive && f.passSize > 0n && f.cursor >= f.passSize;
+                const fbusy = busy === `scan-${f.address}`;
+                return (
+                  <div key={f.address}>
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                      <Addr value={f.address} head={8} tail={6} toast={toast} />
+                      <span className={`badge ${done ? "on" : ""}`}>
+                        {f.passActive ? `扫描中 ${f.cursor}/${f.passSize}` : done ? `本轮已扫完 · 第 ${f.passCount} 遍` : "空闲"}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-xs"
+                        disabled={!!busy}
+                        onClick={() =>
+                          run(
+                            `scan-${f.address}`,
+                            "scanFactory",
+                            [f.address, L.maxScan || 10],
+                            "请在钱包确认「扫描工厂」交易（分页读取金库快照）",
+                            "本批扫描完成"
+                          )
+                        }
+                      >
+                        {fbusy ? "扫描中…" : `扫描 ${L.maxScan || 10} 个`}
+                      </button>
+                    </div>
+                    <div className="bar" style={{ marginTop: 6 }}>
+                      <i style={{ width: `${pct}%` }} />
+                    </div>
+                    <p className="muted sm" style={{ margin: "4px 0 0" }}>
+                      游标 {f.cursor.toString()} / {f.passSize.toString()} · 已提交候选 {f.committedLen}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="muted sm">榜单合约暂无已登记工厂，或工厂状态读取失败。</p>
+          )}
+          <p className="muted sm" style={{ margin: "8px 0 0" }}>
+            结算只采纳「本轮扫描完成」的工厂快照；若点结算预演提示无排名（NoRanking），对工厂再点一次扫描开启并完成新一轮即可（金库数量少时一笔就能扫完）。
+          </p>
+        </div>
+
+        <div className="vp-box">
+          <h4>结算与回购</h4>
+          <div className="vp-exec-actions" style={{ marginTop: 8 }}>
+            <button
+              type="button"
+              className={`btn btn-gold btn-sm vp-exec-btn${board.due ? "" : " is-wait"}`}
+              disabled={!!busy || !board.due}
+              title={board.due ? "" : "结算间隔未到"}
+              onClick={() =>
+                run("finalize", "finalizeRanking", [], "请在钱包确认「结算本轮排名」交易", "本轮排名已结算")
+              }
+            >
+              <span>{busy === "finalize" ? "结算中…" : board.due ? "⚡ 结算本轮排名" : `${mmss(remain)} 后可结算`}</span>
+              <i className="mono">finalizeRanking()</i>
+            </button>
+            <button
+              type="button"
+              className={`btn btn-gold btn-sm vp-exec-btn${buyFunded ? "" : " is-wait"}`}
+              disabled={!!busy || !buyFunded}
+              title={!hasConfirmed ? "暂无确认榜一" : !buyFunded ? "可花资金不足或未留足 gas 储备" : ""}
+              onClick={() =>
+                run("buyback", "executeBuyback", [], "请在钱包确认「执行榜单回购」交易", "榜单回购已执行并打入黑洞")
+              }
+            >
+              <span>
+                {busy === "buyback"
+                  ? "回购中…"
+                  : !hasConfirmed
+                    ? "待榜一确认"
+                    : !buyFunded
+                      ? "回购资金不足"
+                      : "⚡ 执行榜单回购"}
+              </span>
+              <i className="mono">executeBuyback()</i>
+            </button>
+          </div>
+          <p className="muted sm" style={{ marginTop: 8 }}>
+            结算要求间隔到期且每个工厂本轮都已扫描完成；回购还要求榜一已确认、处于回购冷却外、余额在保留 gas 储备后达到最小回购额，且 TWAP / 报价可用。不满足时交易不会发出，预演会给出合约原因。
+          </p>
+        </div>
+      </div>
+
+      {err ? <div className="modal-err" style={{ marginTop: 12 }}><b>未完成：</b>{err}</div> : null}
     </div>
   );
 }
@@ -594,9 +844,9 @@ function MyDividend({ row }) {
 
 // 金库方法常见 custom error 的中文说明（预演失败时展示）
 const VAULT_ERR_CN = {
-  BurnPoolTooSmall: "池子资金不足（本币销毁每轮至少 0.00009 BNB；榜首满 0.006 BNB 才会整池买入）",
+  BurnPoolTooSmall: "自销毁池资金不足（未达到本轮销毁步长 / 最低执行额）",
   SupportPoolTooSmall: "托底池资金不足（单轮至少 0.006 BNB）",
-  PoolTooSmall: "池子资金不足（未达到本轮最低执行额，或榜首池不足 0.006 BNB）",
+  PoolTooSmall: "池子资金不足（未达到本轮最低执行额）",
   BurnTooSoon: "本轮冷却中，请稍后再试",
   SupportTooSoon: "托底本轮冷却中（新开一轮间隔 5 分钟；防守/止盈进行中可连续块执行）",
   LpTooSoon: "自动做市本轮冷却中，请稍后再试",
@@ -658,8 +908,9 @@ function VaultExec({ row }) {
         { key: "leaderBurn", fn: "leaderBurn", name: "羊王回购", sub: "整池一次买入销毁", tone: "lead", bps: dc ? dc.leaderBps : 2000, jar: dp ? dp.leaderNow : null, ready: !!(rdy && rdy.canLeaderBurn), at: rdy ? rdy.nextLeaderBurnAt : 0, min: burnMin },
       ]
     : [
+        // 羊王重构后金库内只有自销毁 / 托底两池；20% 榜单分账在分账时直接转给
+        // GoatLeaderBuyback，由榜单合约的 scan/finalize/executeBuyback 处理，金库没有 leaderBurn。
         { key: "burn", fn: "burn", name: "本币回购", sub: "自销毁", tone: "own", bps: gc ? gc.ownBurnBps : 4000, jar: p ? p.ownNow : null, ready: !!(rdy && rdy.canBurn), at: rdy ? rdy.nextBurnAt : 0, min: 0n },
-        { key: "leaderBurn", fn: "leaderBurn", name: "榜首回购", sub: "整池一次买入销毁", tone: "lead", bps: gc ? gc.leaderBps : 2000, jar: p ? p.leaderNow : null, ready: !!(rdy && rdy.canLeaderBurn), at: 0, min: burnMin },
         { key: "support", fn: "support", name: "托底回购", sub: "跌破高点买 · 涨15%持续卖到空仓", tone: "sup", bps: gc ? gc.supportBps : 3000, jar: p ? p.supportNow : null, ready: !!(rdy && rdy.canSupport), at: rdy ? rdy.nextSupportAt : 0, min: burnMin },
       ];
   const usable = legs.reduce((s, l) => s + (l.jar || 0n), 0n);
@@ -672,7 +923,7 @@ function VaultExec({ row }) {
   const gLegacy = !isDiv && !!(row.config && row.config.legacy);
   const rangeText = isDiv
     ? `做市满 ${fmtBnb(burnMin, 6)} BNB 执行（单轮上限 ${fmtBnb(maxTrade, 4)} BNB）· 羊王满 ${fmtBnb(burnMin, 6)} BNB 整池一次买入`
-    : `${gLegacy ? "自销毁 0.00003–0.00006" : "自销毁 0.00009–0.0003"} BNB/轮（最短 1 秒）· 榜首满 ${fmtBnb(burnMin, 6)} BNB 整池一次买入 · 托底 ${fmtBnb(burnMin, 6)}–${fmtBnb(supportMax, 4)} BNB`;
+    : `${gLegacy ? "自销毁 0.00003–0.00006" : "自销毁 0.00009–0.0003"} BNB/轮（最短 1 秒）· 托底 ${fmtBnb(burnMin, 6)}–${fmtBnb(supportMax, 4)} BNB · 20% 榜单分账直注 GoatLeaderBuyback，由榜单统一扫描结算回购`;
   const gwei = (w) => {
     const n = Number(w || 0n) / 1e9;
     return String(+n.toFixed(n >= 0.01 ? 4 : 6));
@@ -762,7 +1013,7 @@ function VaultExec({ row }) {
         <span className="vp-exec-crown" aria-hidden="true">♛</span>
         <div>
           <h4>{isDiv ? "销毁分红金库" : "托底与销毁金库"}</h4>
-          <span className="muted sm">{isDiv ? "做市 + 羊王回购 · 链上执行" : "三路回购 · 链上执行"}</span>
+          <span className="muted sm">{isDiv ? "做市 + 羊王回购 · 链上执行" : "自销毁 + 托底 · 链上执行"}</span>
         </div>
       </div>
       <div className="vp-exec-hero">
@@ -816,7 +1067,9 @@ function VaultExec({ row }) {
         ) : null}
       </div>
       <p className="muted sm">
-        本金来自金库对应池子（{isDiv ? "自动做市池 / 羊王回购池" : "自销毁池 / 榜首池 / 托底池"}）· 执行者支付 Gas · 提交前先预演交易。
+        {isDiv
+          ? "本金来自金库对应池子（自动做市池 / 羊王回购池）· 执行者支付 Gas · 提交前先预演交易。"
+          : "本金来自金库对应池子（自销毁池 / 托底池）；榜单分账（20%）在分账时已直接转给榜单合约，不在本金库内，也没有金库内的榜首回购按钮。· 执行者支付 Gas · 提交前先预演交易。"}
         {subOn
           ? ` gas 补贴 = 实际消耗 gas × min(${subGasText} gwei, tx.gasprice) × ${pct}%，单次硬顶 ${subCapText} ${cfg.symbol}，在 swap 前从本轮出金的池子预付；池子不够按余额封顶，直接发放失败会记账，执行者可用 claimSubsidy() 领取。`
           : " 当前金库 gas 补贴未开启。"}
@@ -990,19 +1243,32 @@ function VaultPanel({ row, onTrade }) {
         <Tank title={`自销毁池（${ga}%）`} value={p ? p.ownNow : 0n} cap={10_000_000_000_000_000n} tone="t-burn" note={`${ga}% 金库实收税额：每轮 ${gStep} BNB、最短间隔 1 秒（每秒一笔），买回本币打进黑洞（含黑洞持仓）${gNew ? "。平台维护 10% 固定划出、不占这 70% 额度（本币销毁/托底由开发者发射时自选，默认 40/30）" : gDeepOld ? "。平台维护 5% 从本币销毁腿里出（50%→45%）" : ""}。`}>
           {cfg.symbol}
         </Tank>
-        <Tank title={`榜首池（${gb}%）`} value={p ? p.leaderNow : 0n} cap={50_000_000_000_000_000n} tone="t-lead" note={`${gb}% 金库实收税额：池子达到 burnMin（当前 0.006 BNB）后整池一次性买入当前市值第一并销毁，跳过 maxTrade 与深度限制；自身登顶时同样直接整池买本币。`}>
-          {cfg.symbol}
-        </Tank>
+        <div className="tank t-lead">
+          <div className="tank-head">
+            <span className="tank-title">榜单分账（{gb}% 直注）</span>
+            <b className="mono">GoatLeaderBuyback</b>
+          </div>
+          <p className="muted sm" style={{ marginTop: 10 }}>
+            {gb}% 金库实收税额在每次分账时<b>直接转给榜单合约</b>，不在本金库内形成榜首池，也没有金库内的「榜首回购」按钮。
+            榜单按「工厂分页扫描 → 到点结算 → 连续轮次确认」选出榜一，随后任何人都可调用 <code className="mono">executeBuyback()</code> 用榜单资金回购并销毁。
+          </p>
+          {cfg.board ? (
+            <div style={{ marginTop: 8 }}>
+              <Addr value={cfg.board} head={8} tail={6} toast={toast} />
+              <a className="link" style={{ marginLeft: 8 }} href={`${cfg.explorer}/address/${cfg.board}`} target="_blank" rel="noreferrer">浏览器 ↗</a>
+            </div>
+          ) : null}
+        </div>
         <Tank title={`托底池（${gs}%）`} value={p ? p.supportNow : 0n} cap={50_000_000_000_000_000_000n} tone="t-sup" note={`${gs}% 金库实收税额：参考高点只上移；市值跌破参考高点（有人卖出）即触发托底买入回购，连续买入直到回到参考高点（单笔上限 5 BNB）；回到高点后达到持仓均价 +15% 开始止盈，只要价格持续在止盈线上方就连续卖出，直到库存全部卖完；池子超过 50 BNB 溢出转入销毁池。`}>
           {cfg.symbol}
         </Tank>
       </div>
       <p className="muted sm tanks-split">
         {gNew
-          ? `金库实收税额分配：平台维护 10%（固定） · 本币销毁 ${ga}% · 羊王回购 ${gb}%（固定） · 托底 ${gs}%，共 100%。平台维护费从金库实收里固定划出、不额外加税；70% 额度（默认 本币 40 / 托底 30）由开发者发射时自选。`
+          ? `金库实收税额分配：平台维护 10%（固定） · 本币销毁 ${ga}% · 榜单分账 ${gb}%（固定，直注 GoatLeaderBuyback 榜单合约） · 托底 ${gs}%，共 100%。平台维护费从金库实收里固定划出、不额外加税；70% 额度（默认 本币 40 / 托底 30）由开发者发射时自选。`
           : gDeepOld
-            ? `金库实收税额分配：平台维护 5% · 本币销毁 ${ga}% · 羊王回购 ${gb}% · 托底 ${gs}%，共 100%。平台维护费从本币销毁腿里出（50%→45%），不额外加税。`
-            : `金库实收税额分配：本币销毁 ${ga}% · 羊王回购 ${gb}% · 托底 ${gs}%（早期旧税档金库，平台按旧佣金公式在分配前抽取）。`}
+            ? `金库实收税额分配：平台维护 5% · 本币销毁 ${ga}% · 榜单 / 羊王回购 ${gb}% · 托底 ${gs}%，共 100%。平台维护费从本币销毁腿里出（50%→45%），不额外加税。`
+            : `金库实收税额分配：本币销毁 ${ga}% · 榜单 / 羊王回购 ${gb}% · 托底 ${gs}%（早期旧税档金库，平台按旧佣金公式在分配前抽取）。`}
       </p>
 
       <VaultExec row={row} />
@@ -1017,19 +1283,19 @@ function VaultPanel({ row, onTrade }) {
           <ul className="ready-list">
             <li><span className={`dot ${rd && rd.canSupport ? "green" : ""}`} />托底池 <b>{rd ? (rd.canSupport ? "就绪" : rd.nextSupportAt > now ? `${mmss(rd.nextSupportAt - now)} 后可动` : "未就绪（待注资）") : "—"}</b></li>
             <li><span className={`dot ${rd && rd.canBurn ? "green" : ""}`} />自销毁池 <b>{rd ? (rd.canBurn ? "就绪" : rd.nextBurnAt > now ? `${mmss(rd.nextBurnAt - now)} 后可动` : "未就绪") : "—"}</b></li>
-            <li><span className={`dot ${rd && rd.canLeaderBurn ? "green" : ""}`} />榜首池 <b>{rd ? (rd.canLeaderBurn ? "就绪" : "待轮到 / 未到点") : "—"}</b></li>
+            <li><span className="dot" />榜单回购 <b>在榜单合约执行（扫描 / 结算 / 回购），不在本金库</b></li>
           </ul>
-          <p className="muted sm">这些时间由合约 readiness() 返回，机器人（keeper）按它决定何时下单。</p>
+          <p className="muted sm">前两项时间由合约 readiness() 返回，机器人（keeper）按它决定何时下单；榜单结算与回购请使用本页「榜单维护」操作区。</p>
         </div>
         <div className="vp-box">
           <h4>累计统计</h4>
           <dl className="kv">
-            <dt>已销毁（本币）</dt><dd className="mono">{s ? fmtToken(s.burnedOwn) : "—"} <i>{row.symbol}</i></dd>
-            <dt>已销毁（榜首买单）</dt><dd className="mono">{s ? fmtToken(s.burnedLeader) : "—"} <i>枚</i></dd>
+            <dt>已销毁（本币自销毁）</dt><dd className="mono">{s ? fmtToken(s.burnedOwn) : "—"} <i>{row.symbol}</i></dd>
+            <dt>榜单回购销毁</dt><dd className="mono">由榜单合约统一执行</dd>
             <dt>已补贴 gas</dt><dd className="mono">{s ? fmtBnb(s.rewardsPaid, 6) : "—"} <i>{cfg.symbol}</i></dd>
             <dt>待领取补贴</dt><dd className="mono">{s ? fmtBnb(s.pendingDead, 6) : "—"} <i>{cfg.symbol}</i></dd>
             <dt>托底买 / 卖 次数</dt><dd className="mono">{s ? `${s.buys} / ${s.sells}` : "—"}</dd>
-            <dt>托底买入 / 卖出量</dt><dd className="mono">{s ? `${fmtToken(s.bought)} / ${fmtToken(s.sold)}` : "—"} <i>枚</i></dd>
+            <dt>托底累计买入 / 卖出</dt><dd className="mono">{s ? `${fmtBnb(s.bought, 4)} / ${fmtBnb(s.sold, 4)}` : "—"} <i>{cfg.symbol}</i></dd>
           </dl>
         </div>
       </div>
@@ -1047,15 +1313,15 @@ function VaultPanel({ row, onTrade }) {
 
 const MECHS = [
   { k: "01", t: "自销毁池", big: "每秒", unit: "一拍", c: "t-burn", d: "交易税的一部分每轮注入 0.00009–0.0003 BNB，最短每 1 秒买一次本币直接打进黑洞。销毁不是记账，是真实减少流通。" },
-  { k: "02", t: "榜首池", big: "整池一次", unit: "满 0.006 BNB 触发", c: "t-lead", d: "池子累计达到 burnMin（当前 0.006 BNB）后，一次性把榜首池全部 BNB 用来买入当前市值第一并销毁，跳过 maxTrade 与深度限制，不再一点一点买。自己就是第一时同样整池买自己。" },
+  { k: "02", t: "羊王榜单合约", big: "扫描 → 结算 → 回购", unit: "20% 税费直注 · 每轮结算", c: "t-lead", d: "20% 税费在分账时直接进入 GoatLeaderBuyback 榜单合约。keeper 分页扫描各工厂金库快照，到点 finalizeRanking() 结算；榜一需连续轮次与确认延迟后才成为 confirmed。任何人都可在冷却、资金与 TWAP 条件满足时调用 executeBuyback()，用榜单资金买入确认榜一并打进黑洞，执行者获得 gas 补贴。" },
   { k: "03", t: "托底池", big: "跌破高点", unit: "买入 / 涨15%持续卖到空仓", c: "t-sup", d: "跟踪参考高点（只上移）：市值只要跌破参考高点（有人卖出）就触发托底买入，连续买入直到回到参考高点（单笔上限 5 BNB）；回到高点且达到持仓均价 +15% 开始止盈，若价格持续在止盈线上方就每块连续卖出，直到托底池的币全部卖完。池子超过 50 BNB 的部分溢出转入销毁池。" },
-  { k: "04", t: "gas 补贴", big: "130–150%", unit: "0.1 gwei 上限 · 硬顶 0.003 BNB", c: "t-rew", d: "本币 / 榜首 / 托底买腿在 swap 前先按 gas 预估计提并预付补贴：按 gas 的 130%–150%，gas 价上限 0.1 gwei，单次硬顶 0.003 BNB，日上限 5 BNB；池子不够按余额封顶。直接发放失败会记账，执行者可用 claimSubsidy() 领取。" },
+  { k: "04", t: "gas 补贴", big: "130–150%", unit: "0.1 gwei 上限 · 硬顶 0.003 BNB", c: "t-rew", d: "金库各执行腿（羊王为本币销毁 / 托底，分红模型另含做市 / 羊王回购）在 swap 前先按 gas 预估计提并预付补贴：按 gas 的 130%–150%，gas 价上限 0.1 gwei，单次硬顶 0.003 BNB，日上限 5 BNB；池子不够按余额封顶。直接发放失败会记账，执行者可用 claimSubsidy() 领取。榜单的扫描 / 结算 / 回购同样有独立 keeper 补贴。" },
 ];
 
 function Mech() {
   return (
     <section id="mech" className="section">
-      <SecHead eyebrow="MECHANISM" title="两种金库模型，各管一套分配" sub="两种模型统一：平台维护 10% 固定 + 羊王回购 20% 写死，剩余 70% 由开发者发射时自选——托底与销毁机制在本币销毁 / 托底间分（默认 40/30）；销毁分红在销毁分红 BNB / 自动做市间分（默认 50/20）。平台维护费从模型里出、不额外加税；链上税率发射时自选 1%–10%。规则都写在合约里，机器人只负责在条件满足时按下开关。" right={<a className="btn btn-ghost btn-sm" href="#docs">合约机制文档 →</a>} />
+      <SecHead eyebrow="MECHANISM" title="两种金库模型，各管一套分配" sub="两种模型统一：平台维护 10% 固定 + 榜单分账 20% 写死（直注 GoatLeaderBuyback 榜单合约；销毁分红模型的 20% 仍在其金库内用于羊王回购），剩余 70% 由开发者发射时自选——托底与销毁机制在本币销毁 / 托底间分（默认 40/30）；销毁分红在销毁分红 BNB / 自动做市间分（默认 50/20）。平台维护费从模型里出、不额外加税；链上税率发射时自选 1%–10%。规则都写在合约里，机器人只负责在条件满足时按下开关。" right={<a className="btn btn-ghost btn-sm" href="#docs">合约机制文档 →</a>} />
       <div className="mech-grid">
         {MECHS.map((m) => (
           <div key={m.k} className={`mech card ${m.c}`}>
@@ -1115,9 +1381,10 @@ export default function Home() {
           <SecHead
             eyebrow="LEADERBOARD"
             title="羊王金库榜"
-            sub="按链上市值倒序。每条都有独立金库：销毁、冲榜、托底各管各的，榜单不碰用户本金。"
+            sub="按链上市值倒序。羊王模型的销毁与托底在各自金库内执行，20% 榜单分账由 GoatLeaderBuyback 统一扫描、结算与回购；榜单合约不碰用户本金。"
             right={<span className="muted sm">共 {data.loading && !rows.length ? "…" : data.rows.length} 个金库</span>}
           />
+          <BoardKeeper board={data.board} />
           <BoardTable rows={rows} sel={selRow ? selRow.vault : ""} onSel={setSel} onTrade={setTradeRow} />
           {selRow ? (
             selRow.model === "dividend" ? (

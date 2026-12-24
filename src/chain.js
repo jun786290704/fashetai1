@@ -70,27 +70,66 @@ export async function loadBoard(provider, cfg) {
   if (!isAddr(cfg.board)) return null;
   try {
     const b = new Contract(cfg.board, BOARD_ABI, provider);
-    const [best, bestCap, confirmed, confirmedCap, pendingLeader, pendingStreak, rounds, lastFinalizeAt, interval, bnbUsd, topLength, block] =
-      await Promise.all([
-        safe(b.best(), ZERO),
-        safe(b.bestCap(), 0n),
-        safe(b.confirmed(), ZERO),
-        safe(b.confirmedCap(), 0n),
-        safe(b.pendingLeader(), ZERO),
-        safe(b.pendingStreak(), 0n),
-        safe(b.rounds(), 0n),
-        safe(b.lastFinalizeAt(), 0n),
-        safe(b.ROUND_INTERVAL(), 3600n),
-        safe(b.bnbUsdWad(), 0n),
-        safe(b.topLength(), 0n),
-        safe(provider.getBlock("latest"), null),
-      ]);
+    const [
+      best, bestCap, confirmed, confirmedCap, pendingLeader, pendingStreak,
+      rounds, lastFinalizeAt, interval, bnbUsd, topLength, block,
+      pendingSince, topListR, factoryCountR, balance,
+      maxScanR, minBuyR, gasReserveR, maxSubsidyR, confirmDelayR, confirmRoundsR,
+    ] = await Promise.all([
+      safe(b.best(), ZERO),
+      safe(b.bestCap(), 0n),
+      safe(b.confirmed(), ZERO),
+      safe(b.confirmedCap(), 0n),
+      safe(b.pendingLeader(), ZERO),
+      safe(b.pendingStreak(), 0n),
+      safe(b.rounds(), 0n),
+      safe(b.lastFinalizeAt(), 0n),
+      safe(b.ROUND_INTERVAL(), 3600n),
+      safe(b.bnbUsdWad(), 0n),
+      safe(b.topLength(), 0n),
+      safe(provider.getBlock("latest"), null),
+      safe(b.pendingSince(), 0n),
+      safe(b.topList(), []),
+      safe(b.factoriesLength(), 0n),
+      safe(provider.getBalance(cfg.board), 0n),
+      safe(b.MAX_SCAN_PER_CALL(), 10n),
+      safe(b.MIN_BUY(), 6_000_000_000_000_000n),
+      safe(b.GAS_RESERVE(), 200_000_000_000_000_000n),
+      safe(b.MAX_GAS_SUBSIDY(), 20_000_000_000_000_000n),
+      safe(b.LEADER_CONFIRM_DELAY(), 600n),
+      safe(b.LEADER_CONFIRM_ROUNDS(), 2n),
+    ]);
     const hasConfirmed = !!confirmed && confirmed !== ZERO;
     const last = BigInt(lastFinalizeAt ?? 0n);
     const intv = BigInt(interval ?? 3600n);
     const now = BigInt(block?.timestamp ?? Math.floor(Date.now() / 1000));
     const nextDue = last > 0n ? last + intv : 0n;
     const top = BigInt(topLength ?? 0n);
+
+    // 已登记工厂的分页扫描进度（keeper 需先把每个工厂本轮扫描完成才能结算）。
+    const factoryCount = Number(factoryCountR ?? 0);
+    const factories = [];
+    for (let i = 0; i < factoryCount; i++) {
+      const addr = await safe(b.factoryAt(i), ZERO);
+      if (!addr || addr === ZERO) continue;
+      const st = await safe(b.factoryState(addr), null);
+      factories.push({
+        address: addr,
+        passSize: st ? BigInt(pick(st, "passSize", 0)) : 0n,
+        cursor: st ? BigInt(pick(st, "cursor", 1)) : 0n,
+        passActive: st ? Boolean(pick(st, "passActive", 2)) : false,
+        passCount: st ? Number(pick(st, "passCount", 3)) : 0,
+        committedLen: st ? Number(pick(st, "committedLen", 4)) : 0,
+      });
+    }
+
+    const topList = Array.isArray(topListR)
+      ? topListR.map((it) => ({
+          coin: String(pick(it, "coin", 0) || ZERO),
+          cap: BigInt(pick(it, "marketCap", 1) ?? 0n),
+        }))
+      : [];
+
     return {
       coin: hasConfirmed ? confirmed : best,
       cap: BigInt((hasConfirmed ? confirmedCap : bestCap) ?? 0n),
@@ -108,6 +147,18 @@ export async function loadBoard(provider, cfg) {
       confirmedCap: BigInt(confirmedCap ?? 0n),
       pendingLeader,
       pendingStreak: Number(pendingStreak),
+      pendingSince: Number(pendingSince ?? 0),
+      topList,
+      factories,
+      balance: BigInt(balance ?? 0n),
+      limits: {
+        maxScan: Number(maxScanR ?? 10),
+        minBuy: BigInt(minBuyR ?? 6_000_000_000_000_000n),
+        gasReserve: BigInt(gasReserveR ?? 200_000_000_000_000_000n),
+        maxGasSubsidy: BigInt(maxSubsidyR ?? 20_000_000_000_000_000n),
+        confirmDelay: Number(confirmDelayR ?? 600),
+        confirmRounds: Number(confirmRoundsR ?? 2),
+      },
     };
   } catch (_) {
     return null;
@@ -178,13 +229,14 @@ function buildSubsidy(subR, reward) {
 
 async function readGoatVault(provider, cfg, d, usdtRate = 0n) {
   const vault = new Contract(d.vault, VAULT_ABI, provider);
-  const [bandR, statsR, poolsR, readyR, cfgR, leaderTarget, token, subR, avail] = await Promise.all([
+  // 2026-12 重构后的 GoatVault 只有 own/support 两池；20% 分账直转 GoatLeaderBuyback，
+  // 金库内不再有 leader 池 / leaderTarget / leaderBurn。
+  const [bandR, statsR, poolsR, readyR, cfgR, token, subR, avail] = await Promise.all([
     safe(vault.band()),
     safe(vault.stats()),
     safe(vault.pools()),
     safe(vault.readiness()),
     safe(vault.config()),
-    safe(vault.leaderTarget(), ZERO),
     readToken(provider, d.coin),
     safe(vault.subsidyInfo()),
     safe(provider.getBalance(d.vault)),
@@ -220,6 +272,9 @@ async function readGoatVault(provider, cfg, d, usdtRate = 0n) {
       }
     : null;
 
+  // stats(): buys,sells,bought,sold,burnedOwn,rewardsPaid,pendingDead（7 项）
+  // buys/sells 为托底成交次数；bought/sold 为托底累计花出/收回的 BNB；
+  // burnedOwn 为销毁代币数量；rewardsPaid/pendingDead 为 BNB。
   const stats = statsR
     ? {
         buys: Number(pick(statsR, "buys", 0)),
@@ -227,32 +282,39 @@ async function readGoatVault(provider, cfg, d, usdtRate = 0n) {
         bought: BigInt(pick(statsR, "bought", 2)),
         sold: BigInt(pick(statsR, "sold", 3)),
         burnedOwn: BigInt(pick(statsR, "burnedOwn", 4)),
-        burnedLeader: BigInt(pick(statsR, "burnedLeader", 5)),
-        rewardsPaid: BigInt(pick(statsR, "rewardsPaid", 6)),
-        pendingDead: BigInt(pick(statsR, "pendingDead", 7)),
+        rewardsPaid: BigInt(pick(statsR, "rewardsPaid", 5)),
+        pendingDead: BigInt(pick(statsR, "pendingDead", 6)),
+        // 兼容旧 UI 汇总字段：羊王模型榜首回购已迁移到 GoatLeaderBuyback。
+        burnedLeader: 0n,
       }
     : null;
 
+  // pools(): ownNow,supportNow,inventory,income,bought,sold,unpriced（7 项）
+  // 除 inventory 为代币数量外，其余为 BNB；bought/sold 为托底累计 BNB 口径。
   const pools = poolsR
     ? {
         ownNow: BigInt(pick(poolsR, "ownNow", 0)),
-        leaderNow: BigInt(pick(poolsR, "leaderNow", 1)),
-        supportNow: BigInt(pick(poolsR, "supportNow", 2)),
-        inventory: BigInt(pick(poolsR, "inventory", 3)),
-        income: BigInt(pick(poolsR, "income", 4)),
-        bought: BigInt(pick(poolsR, "bought", 5)),
-        sold: BigInt(pick(poolsR, "sold", 6)),
-        unpriced: BigInt(pick(poolsR, "unpriced", 7)),
+        supportNow: BigInt(pick(poolsR, "supportNow", 1)),
+        inventory: BigInt(pick(poolsR, "inventory", 2)),
+        income: BigInt(pick(poolsR, "income", 3)),
+        bought: BigInt(pick(poolsR, "bought", 4)),
+        sold: BigInt(pick(poolsR, "sold", 5)),
+        unpriced: BigInt(pick(poolsR, "unpriced", 6)),
+        // 兼容字段：本金库不再持有榜首池。
+        leaderNow: 0n,
       }
     : null;
 
+  // readiness(): canSupport,canBurn,nextSupportAt,nextBurnAt（4 项）
   const ready = readyR
     ? {
         canSupport: !!pick(readyR, "canSupport", 0),
         canBurn: !!pick(readyR, "canBurn", 1),
-        canLeaderBurn: !!pick(readyR, "canLeaderBurn", 2),
-        nextSupportAt: Number(pick(readyR, "nextSupportAt", 3)),
-        nextBurnAt: Number(pick(readyR, "nextBurnAt", 4)),
+        nextSupportAt: Number(pick(readyR, "nextSupportAt", 2)),
+        nextBurnAt: Number(pick(readyR, "nextBurnAt", 3)),
+        // 兼容字段：羊王金库无 leaderBurn 就绪态。
+        canLeaderBurn: false,
+        nextLeaderBurnAt: 0,
       }
     : null;
 
@@ -281,8 +343,9 @@ async function readGoatVault(provider, cfg, d, usdtRate = 0n) {
     stats,
     pools,
     ready,
-    leaderTarget: String(leaderTarget || ZERO),
-    isSelfLeader: sameAddr(leaderTarget, d.coin),
+    // 羊王金库已无榜首目标；榜单身份统一由 GoatLeaderBuyback 维护。
+    leaderTarget: ZERO,
+    isSelfLeader: false,
   };
 }
 
